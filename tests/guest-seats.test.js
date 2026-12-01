@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { MAX_FACILITATORS } = require('../lib/roles');
-const { GUEST_HOLD_MS, claimGuestKey, issueGuestKey, keyOf, releaseGuest } = require('../lib/guestSeats');
+const { GUEST_HOLD_MS, claimGuestKey, hostKeyMatches, issueGuestKey, keyOf, releaseGuest } = require('../lib/guestSeats');
 const { createRoom } = require('../lib/roomState');
 
 const NOW = 1000000;
@@ -76,4 +76,14 @@ test('a third live hold leaves MAX_FACILITATORS holds and evicts the soonest-exp
   assert.equal(room.holds.size, MAX_FACILITATORS);
   assert.equal(room.holds.has(first), false);
   assert.equal(room.holds.has(second) && room.holds.has(third), true);
+});
+
+test('hostKeyMatches is true only for the exact key', () => {
+  const room = createRoom();
+  assert.equal(hostKeyMatches(room, room.hostKey), true);
+  assert.equal(hostKeyMatches(room, room.hostKey.replace(/.$/, (c) => (c === '0' ? '1' : '0'))), false);
+  assert.equal(hostKeyMatches(room, room.hostKey.slice(1)), false);
+  assert.equal(hostKeyMatches(room, undefined), false);
+  assert.equal(hostKeyMatches(room, 42), false);
+  assert.equal(hostKeyMatches({ hostKey: undefined }, 'f'.repeat(32)), false);
 });

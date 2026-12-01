@@ -1,43 +1,16 @@
 // Real sockets: a guest's rejoin key reaches only its owner and takes over a stale connection.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const WebSocket = require('ws');
 
-const { closed, inbox, startServer } = require('./helpers/ws-harness');
+const { closed, createRoomFor, joinAs, startServer, stateWhere } = require('./helpers/ws-harness');
 
-const SESSION = { entitled: true, userId: 'hub-u1', teams: [], company: { id: 'co1', name: 'Acme' } };
-// Guests have no cookie, so the hub refuses them and they are admitted by token.
-const guestsOnly = async (cookie) => (cookie ? SESSION : null);
-
-const stateWhere = (check) => (m) => m.type === 'updateState' && check(m.payload);
-const sendOn = (ws) => (type, payload = {}) => ws.send(JSON.stringify({ type, payload }));
-
-async function memberInRoom(port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: 'session=member' } });
-  ws.received = [];
-  ws.on('message', (data) => ws.received.push(JSON.parse(data)));
-  await new Promise((resolve) => ws.once('open', resolve));
-  const box = inbox(ws);
-  const { payload: { id } } = await box.next((m) => m.type === 'yourId');
-  const send = sendOn(ws);
-  send('login', { name: 'Alice', role: 'Facilitator', room: 'planning' });
-  const state = await box.next(stateWhere((s) => s.participants.some((p) => p.id === id)));
-  return { ws, box, id, send, token: state.payload.shareToken };
+async function hostInRoom(server) {
+  const { shareToken, hostKey } = createRoomFor(server);
+  const host = await joinAs(server.port, shareToken, { name: 'Alice', hostKey });
+  return { ...host, token: shareToken, hostKey };
 }
 
-async function guestConnect(port, token, name, rejoinKey) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
-  ws.received = [];
-  ws.on('message', (data) => ws.received.push(JSON.parse(data)));
-  await new Promise((resolve) => ws.once('open', resolve));
-  const box = inbox(ws);
-  const { payload: { id } } = await box.next((m) => m.type === 'yourId');
-  const send = sendOn(ws);
-  send('login', { name, ...(rejoinKey ? { rejoinKey } : {}) });
-  const joined = await box.next(stateWhere((st) => st.participants.some((p) => p.id === id)));
-  const key = (await box.next((m) => m.type === 'rejoinKey')).payload.key;
-  return { ws, box, id, send, key, joined: joined.payload };
-}
+const guestConnect = (port, token, name, rejoinKey) => joinAs(port, token, { name, ...(rejoinKey ? { rejoinKey } : {}) });
 
 async function grantedGuest(t, port, alice) {
   const guest = await guestConnect(port, alice.token, 'Guest');
@@ -48,8 +21,9 @@ async function grantedGuest(t, port, alice) {
 }
 
 test('the rejoin key reaches only its owner', async (t) => {
-  const { port } = await startServer(t, { verifySession: guestsOnly });
-  const alice = await memberInRoom(port);
+  const server = await startServer(t);
+  const { port } = server;
+  const alice = await hostInRoom(server);
   t.after(() => alice.ws.terminate());
   const guest = await guestConnect(port, alice.token, 'Guest');
   const other = await guestConnect(port, alice.token, 'Other');
@@ -59,11 +33,15 @@ test('the rejoin key reaches only its owner', async (t) => {
   for (const seen of [alice.ws.received, other.ws.received.filter((m) => m.type !== 'rejoinKey')]) {
     assert.equal(JSON.stringify(seen).includes(guest.key), false);
   }
+  for (const seen of [alice.ws.received, guest.ws.received, other.ws.received]) {
+    assert.equal(JSON.stringify(seen).includes(alice.hostKey), false);
+  }
 });
 
 test('a guest facilitator whose socket drops rejoins as Facilitator', async (t) => {
-  const { port } = await startServer(t, { verifySession: guestsOnly });
-  const alice = await memberInRoom(port);
+  const server = await startServer(t);
+  const { port } = server;
+  const alice = await hostInRoom(server);
   t.after(() => alice.ws.terminate());
   const guest = await grantedGuest(t, port, alice);
   guest.ws.terminate();
@@ -76,8 +54,9 @@ test('a guest facilitator whose socket drops rejoins as Facilitator', async (t) 
 });
 
 test('a second connection with the key replaces the first, and the old socket cannot take the place back', async (t) => {
-  const { port, wsServer } = await startServer(t, { verifySession: guestsOnly });
-  const alice = await memberInRoom(port);
+  const server = await startServer(t);
+  const { port, wsServer } = server;
+  const alice = await hostInRoom(server);
   t.after(() => alice.ws.terminate());
   const guest = await grantedGuest(t, port, alice);
   const closing = closed(guest.ws);

@@ -1,5 +1,5 @@
 // tests/ws-validation.test.js — integration tests for WS input validation.
-// Mirrors the style of tests/ws-operations.test.js (node:test, real server process).
+// Real sockets against an in-process server (tests/helpers/ws-harness.js).
 //
 // Covers:
 //  1. Bad JSON is dropped — socket stays open, game state unchanged.
@@ -7,98 +7,13 @@
 //  3. A valid vote message still works after invalid messages have been dropped.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const net = require('node:net');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
-const { createSessionsStore } = require('@suite/auth-client/lib/sessions-db');
-
-const repoRoot = path.resolve(__dirname, '..');
-
-const TEST_SESSION_ID = 'ws-val-test-session';
-const TEST_USER_ID = 'ws-val-test-user';
-const TEST_TEAM = { id: 't1', name: 'Alpha', role: 'lead' };
-const TEST_COMPANY = { id: 'co1', name: 'Acme' };
-const SESSION_COOKIE = `poker_session=${TEST_SESSION_ID}`;
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitForHealth(port, getLogs) {
-  const deadline = Date.now() + 5000;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`);
-      if (res.ok) return res.json();
-      lastError = new Error(`Health returned ${res.status}`);
-    } catch (err) {
-      lastError = err;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`Server did not become healthy: ${lastError?.message}\n${getLogs()}`);
-}
-
-async function stopProcess(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
-  await new Promise((resolve) => {
-    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(); }, 1000);
-    child.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-}
+const harness = require('./helpers/ws-harness');
 
 async function startServer(t) {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scrumpoker-wsval-'));
-  const dbPath = path.join(tempDir, 'poker-sessions.db');
-
-  const store = createSessionsStore(dbPath);
-  store.create({
-    id: TEST_SESSION_ID,
-    userId: TEST_USER_ID,
-    centralSessionId: 'central-wsval',
-    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-    entitled: true,
-    teams: [TEST_TEAM],
-    company: TEST_COMPANY
-  });
-
-  const port = await getFreePort();
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      PORT: String(port),
-      HUB_BASE_URL: 'https://hub.test',
-      HUB_API_KEY: 'test-hub-key',
-      APP_SESSIONS_DB: dbPath
-    },
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-
-  let output = '';
-  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
-  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
-
-  t.after(async () => {
-    await stopProcess(child);
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  });
-
-  await waitForHealth(port, () => output);
-  return { port, child };
+  const server = await harness.startServer(t);
+  const { shareToken, hostKey } = harness.createRoomFor(server);
+  return { ...server, token: shareToken, hostKey };
 }
 
 function waitForMessage(ws, predicate, timeoutMs = 3000) {
@@ -139,11 +54,7 @@ async function awaitYourId(t, ws) {
   return { id: idMsg.payload.id, ws };
 }
 
-function connectClient(t, port) {
-  return awaitYourId(t, new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: SESSION_COOKIE } }));
-}
-
-function connectGuest(t, port, token) {
+function connectClient(t, port, token) {
   return awaitYourId(t, new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`));
 }
 
@@ -172,11 +83,11 @@ async function loginClient(client, payload) {
 // ---- tests ----
 
 test('bad JSON is dropped: socket stays open and game state is unchanged', async (t) => {
-  const { port } = await startServer(t);
+  const { port, token, hostKey } = await startServer(t);
 
   // Alice logs in to a room.
-  const alice = await connectClient(t, port);
-  await loginClient(alice, { name: 'Alice', role: 'Facilitator', room: 'validation-test' });
+  const alice = await connectClient(t, port, token);
+  await loginClient(alice, { name: 'Alice', hostKey });
 
   // Send raw bad JSON over the socket.
   alice.ws.send('this is not json}}}');
@@ -195,15 +106,15 @@ test('bad JSON is dropped: socket stays open and game state is unchanged', async
 });
 
 test('valid type with invalid payload is dropped: socket stays open and state is unchanged', async (t) => {
-  const { port } = await startServer(t);
+  const { port, token, hostKey } = await startServer(t);
 
   // Alice and Bob log in.
-  const alice = await connectClient(t, port);
-  await loginClient(alice, { name: 'Alice', role: 'Facilitator', room: 'drop-test' });
+  const alice = await connectClient(t, port, token);
+  await loginClient(alice, { name: 'Alice', hostKey });
 
-  const bob = await connectClient(t, port);
+  const bob = await connectClient(t, port, token);
   const aliceSeesBob = waitForState(alice.ws, (s) => Boolean(findParticipant(s, 'Bob')));
-  await loginClient(bob, { name: 'Bob', role: 'Voter', room: 'drop-test' });
+  await loginClient(bob, { name: 'Bob' });
   await aliceSeesBob;
 
   // Bob sends a vote with an invalid value (not in VOTE_VALUES) — should be dropped.
@@ -238,10 +149,10 @@ test('valid type with invalid payload is dropped: socket stays open and state is
 });
 
 test('login with missing name is dropped: no room state broadcast occurs', async (t) => {
-  const { port } = await startServer(t);
+  const { port, token } =  await startServer(t);
 
   // Connect a client but send a login with no name (fails schema — name required).
-  const client = await connectClient(t, port);
+  const client = await connectClient(t, port, token);
 
   let stateReceived = false;
   const stateListener = (raw) => {
@@ -253,7 +164,7 @@ test('login with missing name is dropped: no room state broadcast occurs', async
   client.ws.on('message', stateListener);
 
   // Send login with no name field — our schema requires name.min(1).
-  client.ws.send(JSON.stringify({ type: 'login', payload: { role: 'Voter', room: 'r1' } }));
+  client.ws.send(JSON.stringify({ type: 'login', payload: {} }));
 
   await new Promise((r) => setTimeout(r, 300));
   client.ws.off('message', stateListener);
@@ -263,14 +174,14 @@ test('login with missing name is dropped: no room state broadcast occurs', async
 });
 
 test('valid messages still work normally after an invalid message is dropped', async (t) => {
-  const { port } = await startServer(t);
+  const { port, token, hostKey } = await startServer(t);
 
-  const alice = await connectClient(t, port);
-  await loginClient(alice, { name: 'Alice', role: 'Facilitator', room: 'resilience-test' });
+  const alice = await connectClient(t, port, token);
+  await loginClient(alice, { name: 'Alice', hostKey });
 
-  const bob = await connectClient(t, port);
+  const bob = await connectClient(t, port, token);
   const aliceSeesBob = waitForState(alice.ws, (s) => Boolean(findParticipant(s, 'Bob')));
-  await loginClient(bob, { name: 'Bob', role: 'Voter', room: 'resilience-test' });
+  await loginClient(bob, { name: 'Bob' });
   await aliceSeesBob;
 
   // Drop a bad JSON message on Bob's socket.
@@ -292,14 +203,14 @@ test('valid messages still work normally after an invalid message is dropped', a
 });
 
 test('malformed envelopes cannot crash the server', async (t) => {
-  const { port, child } = await startServer(t);
+  const { port, token, hostKey } = await startServer(t);
 
-  const alice = await connectClient(t, port);
-  await loginClient(alice, { name: 'Alice', role: 'Facilitator', room: 'crash-test' });
+  const alice = await connectClient(t, port, token);
+  await loginClient(alice, { name: 'Alice', hostKey });
 
-  const bob = await connectClient(t, port);
+  const bob = await connectClient(t, port, token);
   const aliceSeesBob = waitForState(alice.ws, (s) => Boolean(findParticipant(s, 'Bob')));
-  await loginClient(bob, { name: 'Bob', role: 'Voter', room: 'crash-test' });
+  await loginClient(bob, { name: 'Bob' });
   await aliceSeesBob;
 
   let arrayTypeVoteApplied = false;
@@ -323,55 +234,37 @@ test('malformed envelopes cannot crash the server', async (t) => {
   await aliceSeesVote;
 
   assert.equal(arrayTypeVoteApplied, false, 'array-typed vote frame must not be applied');
-  assert.equal(child.exitCode, null, 'server process must still be running');
-  const health = await fetch(`http://127.0.0.1:${port}/health`);
-  assert.ok(health.ok);
   assert.equal(bob.ws.readyState, WebSocket.OPEN);
+  const late = await connectClient(t, port, token);
+  await loginClient(late, { name: 'Late' });
 });
 
-test('a second login without logout moves the user and hands facilitation on', async (t) => {
-  const { port, child } = await startServer(t);
-
-  const alice = await connectClient(t, port);
-  await loginClient(alice, { name: 'Alice', role: 'Facilitator', room: 'first' });
-  const bob = await connectClient(t, port);
-  await loginClient(bob, { name: 'Bob', role: 'Voter', room: 'first' });
-
-  const bobSeesAliceLeave = waitForState(bob.ws, (s) => !findParticipant(s, 'Alice'));
-  await loginClient(alice, { name: 'Alice', role: 'Voter', room: 'second' });
-  await bobSeesAliceLeave;
-  alice.ws.close();
-
-  const bobPromoted = waitForState(bob.ws, (s) => findParticipant(s, 'Bob')?.role === 'Facilitator');
-  send(bob.ws, 'changeRole', { newRole: 'Facilitator' });
-  await bobPromoted;
-
-  assert.equal(child.exitCode, null, 'server process must still be running');
-  assert.equal((await fetch(`http://127.0.0.1:${port}/health`)).ok, true);
-});
-
-test('a guest cannot rejoin a recreated room without its new link', async (t) => {
-  const { port } = await startServer(t);
-  const alice = await connectClient(t, port);
-  const first = await loginClient(alice, { name: 'Alice', role: 'Facilitator', room: 'rotate' });
-  const oldToken = first.shareToken;
-  const guest = await connectGuest(t, port, oldToken);
+test('a guest cannot rejoin a room after its session ended', async (t) => {
+  const { port, token, hostKey } = await startServer(t);
+  const alice = await connectClient(t, port, token);
+  await loginClient(alice, { name: 'Alice', hostKey });
+  const guest = await connectClient(t, port, token);
   await loginClient(guest, { name: 'Guest' });
 
   const aliceEnded = waitForMessage(alice.ws, (m) => m.type === 'sessionEnded');
   const guestEnded = waitForMessage(guest.ws, (m) => m.type === 'sessionEnded');
+  const guestClosed = harness.closed(guest.ws);
   send(alice.ws, 'endSession', {});
   await Promise.all([aliceEnded, guestEnded]);
-  const second = await loginClient(alice, { name: 'Alice', role: 'Facilitator', room: 'rotate' });
-  assert.notEqual(second.shareToken, oldToken);
 
-  const refused = waitForMessage(guest.ws, (m) => m.type === 'error');
-  send(guest.ws, 'login', { name: 'Guest' });
-  assert.match((await refused).payload.message, /closed|invalid/);
+  assert.equal(await guestClosed, 1000);
+  const retry = await harness.connect(port, { token });
+  assert.equal(retry.status, 401);
+});
 
-  const guest2 = await connectGuest(t, port, second.shareToken);
-  const aliceSeesGuest2Promise = waitForState(alice.ws, (s) => Boolean(findParticipant(s, 'Guest Two')));
-  await loginClient(guest2, { name: 'Guest Two' });
-  const aliceSeesGuest2 = await aliceSeesGuest2Promise;
-  assert.equal(findParticipant(aliceSeesGuest2, 'Guest'), undefined);
+test('a malformed login frame is logged without any of its content', async (t) => {
+  const logged = [];
+  const capture = (obj, msg) => logged.push(JSON.stringify({ obj, msg }, (_k, v) => (v instanceof Error ? v.message : v)));
+  const server = await harness.startServer(t, { logger: { info: capture, warn: capture, error: capture } });
+  const { shareToken, hostKey } = harness.createRoomFor(server);
+  const client = await connectClient(t, server.port, shareToken);
+
+  client.ws.send(`{"type":"login","payload":{"name":"A","hostKey":"${hostKey}","x":?}}`);
+  await harness.until(() => logged.some((line) => line.includes('invalid JSON')));
+  assert.equal(logged.some((line) => line.includes(hostKey.slice(-4))), false, logged.join('\n'));
 });

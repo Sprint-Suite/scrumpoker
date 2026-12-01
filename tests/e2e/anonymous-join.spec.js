@@ -1,31 +1,18 @@
 const { test, expect } = require('@playwright/test');
-const { seedSession } = require('./helpers/seed');
-const { injectSession } = require('./helpers/_auth');
+const { createRoom } = require('./helpers/createRoom');
 const { expectResultsInVoteColumn } = require('./helpers/layout');
 
-// An authenticated company member opens a room and shares its anonymous link;
-// a person with NO account joins via that link and can vote but cannot facilitate.
-test('anonymous player joins via share link, votes, and cannot facilitate', async ({ page, context, browser }) => {
-  seedSession();
-  await injectSession(context);
-  await page.goto('/');
-  await expect(page.locator('#connection-status')).toHaveText('Connected');
+// The host creates a room and shares its link; a second person joins as a guest,
+// can vote, but cannot facilitate.
+test('guest joins via share link, votes, and cannot facilitate', async ({ page, browser }) => {
+  const { shareToken, inviteUrl } = await createRoom(page, { room: 'anon-room', name: 'Alice' });
+  expect(shareToken).toMatch(/^[0-9a-f]{32}$/);
 
-  await page.fill('#room-input', 'anon-room');
-  await page.fill('#name-input', 'Alice');
-  await page.selectOption('#role-select', 'Facilitator');
-  await page.click('#login-button');
-  await expect(page.locator('#poker-room-section')).toBeVisible();
-
-  // The room exposes its anonymous share token for the invite link.
-  const token = await page.locator('#poker-room-section').getAttribute('data-share-token');
-  expect(token).toMatch(/^[0-9a-f]{32}$/);
-
-  // A second browser context with NO session cookie joins via the link.
+  // A second browser context joins via the link.
   const anonCtx = await browser.newContext();
   const anon = await anonCtx.newPage();
   try {
-    await anon.goto(`/join?token=${token}`);
+    await anon.goto(inviteUrl);
     await anon.fill('#join-name-input', 'Guest');
     await anon.click('#join-button');
 

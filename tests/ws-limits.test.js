@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { LIMITS, clientIp, createAdmission, createMessageBucket } = require('../lib/wsLimits');
+const { LIMITS, clientIp, createAdmission, createMessageBucket, ipKey } = require('../lib/wsLimits');
 
 function clock(start = 1000) {
   let t = start;
@@ -117,4 +117,26 @@ test('message bucket allows a burst, then refills at the configured rate', () =>
   c.advance(10_000);
   assert.ok(bucket.take() && bucket.take() && bucket.take(), 'refill is capped at capacity');
   assert.equal(bucket.take(), false);
+});
+
+test('ipKey groups IPv6 by /64 and keys IPv4 by address', () => {
+  assert.equal(ipKey('2001:db8:1:2::1'), ipKey('2001:db8:1:2:ffff:abcd::9'));
+  assert.notEqual(ipKey('2001:db8:1:2::1'), ipKey('2001:db8:1:3::1'));
+  assert.equal(ipKey('2001:0db8:0001:0002:0000:0000:0000:0001'), ipKey('2001:db8:1:2::1'));
+  assert.equal(ipKey('2001:DB8:1:2::1'), ipKey('2001:db8:1:2::1'));
+  assert.equal(ipKey('fe80::1%eth0'), ipKey('fe80::2'));
+  assert.equal(ipKey('::1'), ipKey('::2'));
+  assert.equal(ipKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(ipKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(ipKey('::ffff:cb00:7107'), '203.0.113.7');
+  assert.notEqual(ipKey('::ffff:203.0.113.7'), ipKey('::ffff:203.0.113.8'));
+  assert.equal(ipKey('not-an-ip'), 'not-an-ip');
+});
+
+test('admission counts a whole IPv6 /64 as one client', () => {
+  const admission = createAdmission({ limits: limits({ perIp: 2 }), now: clock().now });
+  assert.ok(admission.admit('2001:db8:1:2::1').ok);
+  assert.ok(admission.admit('2001:db8:1:2::2').ok);
+  assert.deepEqual(admission.admit('2001:db8:1:2::3'), { ok: false, status: 429 });
+  assert.ok(admission.admit('2001:db8:1:3::1').ok, 'another /64 is another client');
 });

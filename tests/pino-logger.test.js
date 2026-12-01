@@ -48,3 +48,7 @@ test("safeUrl masks sensitive query params but keeps the path", () => {
   assert.ok(!safeUrl("/x?password=topsecretpw").includes("topsecretpw"));
   assert.equal(safeUrl("/p?token=abc#frag"), "/p?token=[redacted]#frag");
 });
+
+test("safeUrl keeps a malformed percent-escape in a query key instead of throwing", () => {
+  assert.equal(safeUrl("/health?%E0=1&token=abc"), "/health?%E0=1&token=[redacted]");
+});

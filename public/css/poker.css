@@ -137,31 +137,13 @@
   display:grid; grid-template-columns:minmax(300px,430px) minmax(320px,1fr);
   gap:1rem; align-items:center;
 }
-.ins .entry-card,
-.ins .entry-preview{background:var(--panel); border:1px solid var(--line); border-radius:var(--r-md); box-shadow:var(--shadow-md);}
-.ins .entry-card{padding:1.5rem;}
+.ins .entry-card{background:var(--panel); border:1px solid var(--line); border-radius:var(--r-md); box-shadow:var(--shadow-md); padding:1.5rem;}
 .ins .entry-form{display:grid; gap:0.85rem;}
-
-.ins .entry-preview{min-height:440px; padding:1.25rem; display:grid; align-content:space-between; gap:1rem; overflow:hidden;}
 
 @media (min-width:821px){
   .ins .entry-shell{align-content:center; align-items:stretch;}
-  .ins .entry-card, .ins .entry-preview{min-height:100%;}
+  .ins .entry-card{min-height:100%;}
 }
-
-/* ── Preview pane (entry page right column) ───────────────────────────── */
-
-.ins .preview-stage{min-height:250px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--bone); position:relative; display:grid; place-items:center; overflow:hidden;}
-.ins .preview-card{width:108px; aspect-ratio:64/90; border-radius:9px; border:1px solid var(--line2); box-shadow:0 12px 28px oklch(0.235 0.013 250 / 0.14); display:grid; place-items:center; font-weight:700; font-family:'Bricolage Grotesque', var(--mono-font);}
-.ins .preview-card-back{grid-area:1 / 1; transform:rotate(-8deg) translateX(-52px); border-color:var(--line2); background:var(--bone) url("/images/cardback.jpg") center / cover no-repeat;}
-.ins .preview-card-front{grid-area:1 / 1; background:var(--panel); color:var(--ink); font-size:2.6rem; transform:rotate(7deg) translateX(46px);}
-.ins .preview-card-small{position:absolute; right:15%; bottom:14%; width:68px; background:var(--panel); color:var(--soft); font-size:1.35rem;}
-.ins .preview-header{display:flex; align-items:center; justify-content:space-between; gap:0.75rem; color:var(--soft); font-weight:700;}
-.ins .preview-votes{display:grid; grid-template-columns:repeat(8, minmax(0,1fr)); gap:0.5rem;}
-.ins .preview-votes span{min-height:2.25rem; border:1px solid var(--line); border-radius:var(--r-md); background:var(--panel); display:grid; place-items:center; color:var(--ink); font-weight:700;}
-
-/* Hide the cardback img inside preview (CSS lattice replaces it) */
-.ins .preview-card-back img{display:none;}
 
 /* ── Header band ─────────────────────────────────────────────────────────── */
 
@@ -182,11 +164,8 @@
 
 .ins .room-shell{width:min(1180px, calc(100% - 2rem)); margin:2rem auto 5rem;}
 
-.ins .room-header{display:flex; align-items:flex-end; justify-content:space-between; gap:1rem; margin-bottom:1rem;}
-
 .ins .room-heading h1{margin:0.7rem 0 0.25rem; font-size:2rem; line-height:1.1;}
 .ins .room-display{margin:0; color:var(--soft); font-weight:700;}
-.ins .room-org{margin:0; color:var(--soft); font-weight:700;}
 
 .ins .room-admin-link{display:inline-flex; width:fit-content; margin-top:0.35rem; color:var(--accent); font-size:0.85rem; font-weight:700; text-decoration:none;}
 .ins .room-admin-link:hover{text-decoration:underline;}
@@ -274,7 +253,6 @@
 .ins .participant-name{color:var(--ink); font-weight:700;}
 .ins .participant-name.is-current-user{color:var(--accent);}
 .ins .participant-role{color:var(--soft); font-size:0.86rem; font-weight:700;}
-.ins .participant-role.is-facilitator{color:var(--warn);}
 
 .ins .participant-role-controls{flex-basis:100%;}
 .ins .participant-role-select{min-height:2rem; border:1px solid var(--line2); border-radius:var(--r-md); background:var(--panel); color:var(--ink); font:inherit; font-size:0.82rem; font-weight:700; padding:0.25rem 0.45rem;}
@@ -300,10 +278,8 @@
   .ins .app-page{padding-bottom:1.5rem;}
 
   .ins .entry-shell{grid-template-columns:1fr; align-items:stretch; margin-top:1.5rem;}
-  .ins .entry-preview{min-height:320px;}
 
   .ins .room-shell{margin-top:1.5rem;}
-  .ins .room-header{align-items:stretch; flex-direction:column;}
   .ins .room-userbar{justify-items:start; min-width:0;}
   .ins .user-greeting{text-align:left;}
   .ins .room-actions{justify-content:flex-start;}
@@ -317,11 +293,7 @@
 }
 
 @media (max-width:520px){
-  .ins .entry-card,
-  .ins .entry-preview{padding:1rem;}
-
-  .ins .preview-votes{grid-template-columns:repeat(4, minmax(0,1fr));}
-  .ins .preview-stage{min-height:220px;}
+  .ins .entry-card{padding:1rem;}
 
   .ins .room-heading h1{font-size:1.65rem;}
   .ins .room-card{padding:0.85rem;}
@@ -332,3 +304,28 @@
 }
 
 .ins .join-narrow{grid-template-columns:1fr; max-width:480px;}
+
+/* ── Splash page ─────────────────────────────────────────────────────────── */
+
+.ins .splash-header{display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; padding:0.9rem 1.25rem; border-bottom:1px solid var(--line2); background:var(--panel);}
+.ins .splash-brand{font-family:'Bricolage Grotesque', sans-serif; font-weight:700; font-size:1.2rem; color:var(--green);}
+.ins .splash-suite{display:flex; align-items:center; gap:0.75rem; color:var(--soft); font-size:0.9rem;}
+.ins .splash-suite a{text-decoration:none;}
+.ins .splash-shell{grid-template-columns:minmax(0,1fr) minmax(300px,430px);}
+.ins .splash-hero h1{font-size:clamp(2rem, 5vw, 3.2rem); line-height:1.05; margin:0 0 1rem;}
+.ins .splash-points{margin:0; padding-left:1.2rem; color:var(--soft); font-weight:600; display:grid; gap:0.35rem;}
+.ins .entry-card h2{margin:0 0 1rem; font-size:1.3rem;}
+.ins #turnstile-widget{min-height:65px;}
+.ins .splash-promo{width:min(1040px, calc(100% - 2rem)); margin:2rem auto 0; padding:1.25rem 1.5rem; border:1px solid var(--line); border-radius:var(--r-md); background:var(--greenwash);}
+.ins .splash-promo h2{margin:0 0 0.4rem; font-size:1.2rem;}
+.ins .splash-promo p{margin:0; display:flex; align-items:center; gap:1rem; flex-wrap:wrap; color:var(--ink);}
+.ins .splash-promo .btn-primary{display:inline-block; padding:0.5rem 0.9rem; border-radius:var(--r-md); text-decoration:none; font-weight:700;}
+.ins .splash-notice{flex-direction:column; margin-top:0.75rem;}
+.ins .splash-notice p{margin:0;}
+.ins .splash-privacy{width:min(1040px, calc(100% - 2rem)); margin:1rem auto 0; color:var(--soft); font-size:0.85rem;}
+.ins .splash-privacy a, .ins .privacy-page a{color:var(--green);}
+.ins .privacy-page{width:min(720px, calc(100% - 2rem)); margin:2rem auto 0;}
+
+@media (max-width:820px){
+  .ins .splash-shell{grid-template-columns:1fr;}
+}

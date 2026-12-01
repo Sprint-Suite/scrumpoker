@@ -6,22 +6,11 @@ const request = require("supertest");
 const { createHttpApp } = require("../lib/httpApp");
 const { makeSecurityHeaders, DEFAULT_CSP } = require("../middleware/securityHeaders");
 
-function fakeAuth() {
-  return {
-    staticAssets: (_req, _res, next) => next(),
-    handleLaunch: (_req, res) => res.send("launch"),
-    handleLogout: (_req, res) => res.send("logout"),
-    handleHeartbeat: (_req, res) => res.json({ ok: true }),
-    handleWhoami: (_req, res) => res.json({ authed: false }),
-    requireAuth: (req, _res, next) => { req.user = { id: "u1", entitled: true, company: { id: "co1", name: "Acme" } }; next(); },
-    _ctx: { hubBaseUrl: "https://hub" },
-  };
-}
-
 function build() {
   return createHttpApp({
     publicDir: path.join(__dirname, "..", "public"),
-    auth: fakeAuth(),
+    createRoom: (_req, res) => res.status(201).end(),
+    turnstileSiteKey: "k",
     getRoomCount: () => 0,
     buildInfo: { version: "t", commit: "c" },
   });
@@ -39,9 +28,21 @@ test("GET /health carries X-Content-Type-Options: nosniff", async () => {
   assert.equal(res.headers["x-content-type-options"], "nosniff");
 });
 
-test("GET /health carries Referrer-Policy: strict-origin-when-cross-origin", async () => {
-  const res = await request(build()).get("/health");
-  assert.equal(res.headers["referrer-policy"], "strict-origin-when-cross-origin");
+test("Referrer-Policy is no-referrer on the room page, the API and static assets", async () => {
+  for (const p of ["/health", "/join", "/join.html", "/js/splash.js", "/css/poker.css", "/api/config", "/ws", "/license"]) {
+    const res = await request(build()).get(p);
+    assert.equal(res.headers["referrer-policy"], "no-referrer", p);
+  }
+  const post = await request(build()).post("/api/rooms").send({});
+  assert.equal(post.headers["referrer-policy"], "no-referrer", "POST /api/rooms");
+});
+
+test("the splash page keeps strict-origin-when-cross-origin for Turnstile", async () => {
+  for (const p of ["/", "/index.html", "/index"]) {
+    const res = await request(build()).get(p);
+    assert.equal(res.status, 200, p);
+    assert.equal(res.headers["referrer-policy"], "strict-origin-when-cross-origin", p);
+  }
 });
 
 test("GET /health carries Strict-Transport-Security with max-age=31536000", async () => {
@@ -124,6 +125,20 @@ test("GET /health CSP connect-src includes ws:", async () => {
   );
 });
 
+test("CSP allows Turnstile in script-src and frame-src", async () => {
+  const res = await request(build()).get("/health");
+  const csp = res.headers["content-security-policy"];
+  assert.match(csp, /script-src [^;]*https:\/\/challenges\.cloudflare\.com/);
+  assert.match(csp, /frame-src https:\/\/challenges\.cloudflare\.com/);
+});
+
+test("no COEP header", async () => {
+  for (const p of ["/health", "/"]) {
+    const res = await request(build()).get(p);
+    assert.equal(res.headers["cross-origin-embedder-policy"], undefined, p);
+  }
+});
+
 // ── Unit tests: makeSecurityHeaders middleware ────────────────────────────────
 
 test("makeSecurityHeaders sets all 6 required headers via fake res", () => {
@@ -139,7 +154,7 @@ test("makeSecurityHeaders sets all 6 required headers via fake res", () => {
   assert.ok(headers["content-security-policy"], "CSP header set");
   assert.equal(headers["x-frame-options"], "DENY");
   assert.equal(headers["x-content-type-options"], "nosniff");
-  assert.equal(headers["referrer-policy"], "strict-origin-when-cross-origin");
+  assert.equal(headers["referrer-policy"], "no-referrer");
   assert.ok(headers["strict-transport-security"].includes("max-age=31536000"), "HSTS set");
   assert.ok(headers["permissions-policy"].includes("camera=()"), "Permissions-Policy set");
 });
@@ -165,4 +180,14 @@ test("makeSecurityHeaders accepts custom CSP with wss: delta", () => {
   const csp = headers["content-security-policy"];
   assert.ok(csp.includes("wss:"), "custom CSP with wss: is passed through");
   assert.ok(csp.includes("ws:"), "custom CSP with ws: is passed through");
+});
+
+test("HTML, static and API responses carry the identical Permissions-Policy", async () => {
+  const values = new Set();
+  for (const p of ["/", "/join", "/privacy", "/js/splash.js", "/api/config", "/health", "/nope"]) {
+    const res = await request(build()).get(p);
+    values.add(res.headers["permissions-policy"]);
+  }
+  assert.equal(values.size, 1, [...values].join(" | "));
+  assert.ok([...values][0].includes("usb=()"));
 });

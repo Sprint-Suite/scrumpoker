@@ -1,8 +1,7 @@
 "use strict";
 
 const { test, expect } = require("@playwright/test");
-const { seedSession } = require("./helpers/seed");
-const { injectSession } = require("./helpers/_auth");
+const { createRoom } = require("./helpers/createRoom");
 
 function attachErrorListeners(page) {
   const errs = [];
@@ -32,58 +31,20 @@ test.describe("header banner", () => {
     expect(res.headers()["content-type"]).toBe("image/webp");
   });
 
-  test("entry screen (index.html #login-section) shows the banner", async ({ page, context }) => {
+  test("room section (join.html #poker-room-section) shows the banner after creating a room", async ({ page }) => {
     const errs = attachErrorListeners(page);
 
-    seedSession();
-    await injectSession(context);
-    await page.goto("/");
-
-    // Entry screen is visible before joining a room.
-    await expect(page.locator("#login-section")).toBeVisible();
-
-    await expectBanner(page.locator("#login-section .band").first());
-
-    expect(errs).toEqual([]);
-  });
-
-  test("room section (index.html #poker-room-section) shows the banner after joining", async ({ page, context }) => {
-    const errs = attachErrorListeners(page);
-
-    seedSession();
-    await injectSession(context);
-    await page.goto("/");
-
-    await expect(page.locator("#login-button")).toBeEnabled();
-
-    await page.locator("#room-input").fill("waves-room");
-    await page.locator("#name-input").fill("Alice");
-    await page.locator("#role-select").selectOption("Facilitator");
-    await page.locator("#login-button").click();
-
-    await expect(page.locator("#poker-room-section")).toBeVisible();
+    await createRoom(page, { room: "waves-room", name: "Alice" });
 
     await expectBanner(page.locator("#poker-room-section .band").first());
 
     expect(errs).toEqual([]);
   });
 
-  test("anonymous join entry (join.html #join-section) has NO band; room shows the banner after joining", async ({ page, context, browser }) => {
+  test("anonymous join entry (join.html #join-section) has NO band; room shows the banner after joining", async ({ page, browser }) => {
     const errs = attachErrorListeners(page);
 
-    // Set up a room with a share token via an authenticated facilitator.
-    seedSession();
-    await injectSession(context);
-    await page.goto("/");
-
-    await page.locator("#room-input").fill("waves-anon-room");
-    await page.locator("#name-input").fill("Alice");
-    await page.locator("#role-select").selectOption("Facilitator");
-    await page.locator("#login-button").click();
-    await expect(page.locator("#poker-room-section")).toBeVisible();
-
-    const token = await page.locator("#poker-room-section").getAttribute("data-share-token");
-    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    const { inviteUrl: link } = await createRoom(page, { room: "waves-anon-room", name: "Alice" });
 
     // Anonymous user visits join.html via the share link.
     const anonCtx = await browser.newContext();
@@ -95,7 +56,7 @@ test.describe("header banner", () => {
     });
 
     try {
-      await anon.goto(`/join?token=${token}`);
+      await anon.goto(link);
 
       // The join entry screen has no band — it's a focused card.
       await expect(anon.locator("#join-section")).toBeVisible();
@@ -117,17 +78,9 @@ test.describe("header banner", () => {
   });
 
   for (const width of [375, 1440]) {
-    test(`an unbroken 200-character room name wraps inside its backing at ${width}px`, async ({ page, context }) => {
+    test(`an unbroken 200-character room name wraps inside its backing at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      seedSession();
-      await injectSession(context);
-      await page.goto("/");
-
-      await page.locator("#room-input").fill("W".repeat(200));
-      await page.locator("#name-input").fill("Alice");
-      await page.locator("#role-select").selectOption("Facilitator");
-      await page.locator("#login-button").click();
-      await expect(page.locator("#poker-room-section")).toBeVisible();
+      await createRoom(page, { room: "W".repeat(200), name: "Alice" });
 
       const room = page.locator("#room-display");
       await expect(room).toContainText("WWWW");

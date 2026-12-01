@@ -1,72 +1,46 @@
 const { test, expect } = require('@playwright/test');
-const { seedSession } = require('./helpers/seed');
-const { injectSession } = require('./helpers/_auth');
-
-const roomName = 'co-facilitator-room';
-
-async function joinAs(browser, { sessionId, name, role }) {
-  const context = await browser.newContext();
-  await injectSession(context, sessionId);
-  const page = await context.newPage();
-  await page.goto('/');
-  await expect(page.locator('#login-button')).toBeEnabled();
-  await page.fill('#room-input', roomName);
-  await page.fill('#name-input', name);
-  await page.selectOption('#role-select', role);
-  await page.click('#login-button');
-  await expect(page.locator('#poker-room-section')).toBeVisible();
-  return { context, page };
-}
+const { hostInNewContext, joinAsGuest } = require('./helpers/createRoom');
 
 const row = (page, name) => page.locator('.participant-row').filter({ hasText: name });
 const roleOptions = (page, name) => row(page, name).locator('.participant-role-select option');
+const ownRole = (page) => page.locator('.participant-row').filter({ has: page.locator('.is-current-user') }).locator('.participant-role');
 
 test('a facilitator adds a co-facilitator who keeps the room running after they leave', async ({ browser }) => {
-  seedSession({ id: 's-cf-alice', userId: 'u-cf-alice' });
-  seedSession({ id: 's-cf-bob', userId: 'u-cf-bob' });
-  seedSession({ id: 's-cf-carol', userId: 'u-cf-carol' });
-
-  const alice = await joinAs(browser, { sessionId: 's-cf-alice', name: 'Alice', role: 'Facilitator' });
-  const bob = await joinAs(browser, { sessionId: 's-cf-bob', name: 'Bob', role: 'Voter' });
-  const carol = await joinAs(browser, { sessionId: 's-cf-carol', name: 'Carol', role: 'Voter' });
+  const alice = await hostInNewContext(browser, { room: 'co-facilitator-room', name: 'Alice' });
+  const bob = await joinAsGuest(browser, alice.inviteUrl, 'Bob');
+  const carol = await joinAsGuest(browser, alice.inviteUrl, 'Carol');
   try {
-    // A member cannot take the role themselves.
-    await bob.page.click('#edit-role-button');
-    await expect(bob.page.locator('#edit-role-select option[value="Facilitator"]')).toBeHidden();
-    await bob.page.click('#cancel-edit-role-button');
+    // A guest cannot take the role themselves.
+    await expect(bob.page.locator('.participant-role-select')).toHaveCount(0);
 
     await row(alice.page, 'Bob').locator('.participant-role-select').selectOption('Facilitator');
-    await expect(bob.page.locator('#user-greeting')).toHaveText('Hello, Bob (Facilitator)');
-    await expect(alice.page.locator('#user-greeting')).toHaveText('Hello, Alice (Facilitator)');
+    await expect(ownRole(bob.page)).toHaveText('(Facilitator)');
+    await expect(ownRole(alice.page)).toHaveText('(Facilitator)');
     await expect(bob.page.locator('#facilitator-controls')).toBeVisible();
-    await expect(carol.page.locator('.participant-role.is-facilitator')).toHaveCount(2);
+    await expect(carol.page.locator('.participant-role', { hasText: '(Facilitator)' })).toHaveCount(2);
 
     // With two facilitators, the role is no longer offered to anyone else.
     await expect(roleOptions(alice.page, 'Carol')).toHaveText(['Voter', 'Observer']);
 
-    await alice.page.click('#logout-button');
+    await alice.context.close();
     await expect(row(bob.page, 'Alice')).toHaveCount(0);
-    await expect(bob.page.locator('#user-greeting')).toHaveText('Hello, Bob (Facilitator)');
+    await expect(ownRole(bob.page)).toHaveText('(Facilitator)');
 
     await carol.page.locator('button.vote-card[data-value="5"]').click();
     await bob.page.click('#show-votes-button');
     await expect(carol.page.locator('#average-vote')).toHaveText('5.0');
   } finally {
-    await Promise.all([alice, bob, carol].map(({ context }) => context.close()));
+    await Promise.all([alice, bob, carol].map(({ context }) => context.close().catch(() => {})));
   }
 });
 
 test('a refused role change shows the error by the list and resets the select', async ({ browser }) => {
-  seedSession({ id: 's-cf-rf-alice', userId: 'u-cf-rf-alice' });
-  seedSession({ id: 's-cf-rf-bob', userId: 'u-cf-rf-bob' });
-  seedSession({ id: 's-cf-rf-carol', userId: 'u-cf-rf-carol' });
-
-  const alice = await joinAs(browser, { sessionId: 's-cf-rf-alice', name: 'Alice', role: 'Facilitator' });
-  const bob = await joinAs(browser, { sessionId: 's-cf-rf-bob', name: 'Bob', role: 'Voter' });
-  const carol = await joinAs(browser, { sessionId: 's-cf-rf-carol', name: 'Carol', role: 'Voter' });
+  const alice = await hostInNewContext(browser, { room: 'co-facilitator-refusal', name: 'Alice' });
+  const bob = await joinAsGuest(browser, alice.inviteUrl, 'Bob');
+  const carol = await joinAsGuest(browser, alice.inviteUrl, 'Carol');
   try {
     await row(alice.page, 'Bob').locator('.participant-role-select').selectOption('Facilitator');
-    await expect(bob.page.locator('#user-greeting')).toHaveText('Hello, Bob (Facilitator)');
+    await expect(ownRole(bob.page)).toHaveText('(Facilitator)');
     await expect(roleOptions(alice.page, 'Carol')).toHaveText(['Voter', 'Observer']);
 
     // A stale page still offers the role the server now refuses.

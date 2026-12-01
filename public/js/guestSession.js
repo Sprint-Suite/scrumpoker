@@ -1,5 +1,17 @@
 (function attachGuestSession(window) {
     const STORAGE_KEY = 'scrumPokerGuest';
+    const HOST_KEY = 'scrumPokerHost';
+    const PROBE_KEY = 'scrumPokerProbe';
+    const MAX_HOST_ROOMS = 5;
+
+    // Reading the storage global itself throws when site storage is blocked.
+    function safeStorage(name) {
+        try {
+            return window[name];
+        } catch {
+            return null;
+        }
+    }
 
     function load(storage, token) {
         try {
@@ -11,16 +23,62 @@
         }
     }
 
+    // Returns false when storage is unavailable: the guest then rejoins by hand.
     function save(storage, { token, name, rejoinKey }) {
         try {
             storage.setItem(STORAGE_KEY, JSON.stringify({ token, name, rejoinKey }));
-        } catch { /* storage unavailable: the guest just rejoins by hand */ }
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     function clear(storage) {
         try {
             storage.removeItem(STORAGE_KEY);
         } catch { /* storage unavailable */ }
+    }
+
+    function isHostEntry(entry) {
+        return Boolean(entry) && typeof entry.token === 'string' && typeof entry.hostKey === 'string' && entry.hostKey !== '';
+    }
+
+    // Oldest first.
+    function readHosts(storage) {
+        try {
+            const stored = JSON.parse(storage.getItem(HOST_KEY));
+            return Array.isArray(stored) ? stored.filter(isHostEntry) : [];
+        } catch {
+            return [];
+        }
+    }
+
+    // Keeps the most recent rooms only.
+    // Returns false when the write failed: a refresh then loses the host role.
+    function saveHost(storage, { token, hostKey }) {
+        try {
+            const hosts = readHosts(storage).filter((entry) => entry.token !== token);
+            hosts.push({ token, hostKey });
+            storage.setItem(HOST_KEY, JSON.stringify(hosts.slice(-MAX_HOST_ROOMS)));
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function canStore(storage) {
+        try {
+            storage.setItem(PROBE_KEY, '1');
+            storage.removeItem(PROBE_KEY);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function loadHostKey(storage, token) {
+        const entry = readHosts(storage).find((host) => host.token === token);
+        return entry ? entry.hostKey : null;
     }
 
     // Measured with a monotonic clock: the wall clock can jump.
@@ -77,5 +135,5 @@
         return { begin, active: () => active, schedule, stop };
     }
 
-    window.ScrumPokerGuestSession = { load, save, clear, createRetryWindow, createReconnector };
+    window.ScrumPokerGuestSession = { safeStorage, load, save, clear, saveHost, loadHostKey, canStore, createRetryWindow, createReconnector };
 })(window);

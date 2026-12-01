@@ -6,6 +6,8 @@
     const cardDeck = window.ScrumPokerCardDeck;
     const voteResults = window.ScrumPokerVoteResults;
     const CLOSED_OR_BUSY = 'This room may have closed, or the server is busy. Try again in a moment.';
+    // Must match the server's refusal in lib/wsHandlers.js.
+    const ROOM_REFUSED = 'This room has closed or the link is invalid.';
     const guestSession = window.ScrumPokerGuestSession;
 
     // --- DOM Elements ---
@@ -113,7 +115,7 @@
     function backToJoin(message, { forgetKey = false } = {}) {
         if (forgetKey) rejoinKey = null;
         reconnector.stop();
-        guestSession.clear(sessionStorage);
+        guestSession.clear(guestSession.safeStorage('sessionStorage'));
         showJoinSection();
         showJoinError(message);
         joinButton.disabled = false;
@@ -157,7 +159,8 @@
     function wireSocket(name) {
         ws.onopen = () => {
             everOpened = true;
-            ws.send(JSON.stringify({ type: 'login', payload: { name, rejoinKey: rejoinKey || undefined } }));
+            const hostKey = guestSession.loadHostKey(guestSession.safeStorage('localStorage'), token) || undefined;
+            ws.send(JSON.stringify({ type: 'login', payload: { name, rejoinKey: rejoinKey || undefined, hostKey } }));
         };
 
         ws.onmessage = (event) => {
@@ -201,9 +204,9 @@
     function onError(payload) {
         const errorMessage = payload?.message || 'Something went wrong.';
         console.error('Server error:', errorMessage);
-        if (/closed|invalid|expired/i.test(errorMessage)) {
-            backToJoin(errorMessage, { forgetKey: true });
-            return;
+        if (errorMessage === ROOM_REFUSED) {
+            ended = true;
+            return backToJoin(errorMessage, { forgetKey: true });
         }
         renderParticipantsList();
         if (!controls.handleError(errorMessage)) showVoteError(errorMessage);
@@ -211,7 +214,7 @@
 
     function onRejoinKey(payload) {
         rejoinKey = payload.key;
-        guestSession.save(sessionStorage, { token, name: guestName, rejoinKey });
+        guestSession.save(guestSession.safeStorage('sessionStorage'), { token, name: guestName, rejoinKey });
     }
 
     function onReplaced() {
@@ -263,13 +266,18 @@
         votingCardsContainer.innerHTML = '';
         votingCardsContainer.appendChild(observerMessage);
 
+        const isObserver = currentUser?.role === 'Observer';
+        observerMessage.classList.toggle('hidden', !isObserver);
+        votingCardsContainer.classList.toggle('is-disabled', isObserver);
+
         fibonacciVotes.forEach(value => {
+            const locked = votesRevealed || isObserver;
             const cardButton = cardDeck.createVotingCard({
                 document,
                 value,
                 selected: currentUser?.vote === value,
-                disabled: votesRevealed,
-                onClick: votesRevealed ? null : handleVote
+                disabled: locked,
+                onClick: locked ? null : handleVote
             });
             votingCardsContainer.appendChild(cardButton);
         });
@@ -381,7 +389,7 @@
         openWebSocket(name);
     }
 
-    const saved = token ? guestSession.load(sessionStorage, token) : null;
+    const saved = token ? guestSession.load(guestSession.safeStorage('sessionStorage'), token) : null;
     if (saved) {
         rejoinKey = saved.rejoinKey;
         joinSection.classList.add('hidden');

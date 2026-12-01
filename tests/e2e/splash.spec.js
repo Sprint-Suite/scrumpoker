@@ -1,0 +1,258 @@
+const { test, expect } = require('@playwright/test');
+const { createRoom, waitForTurnstile } = require('./helpers/createRoom');
+
+const ownRow = (page) => page.locator('.participant-row').filter({ has: page.locator('.is-current-user') });
+
+async function expectFacilitator(page) {
+  await expect(ownRow(page).locator('.participant-role')).toHaveText('(Facilitator)');
+  await expect(page.locator('#facilitator-controls')).toBeVisible();
+}
+
+test('create a room and land as Facilitator', async ({ page }) => {
+  await createRoom(page, { room: 'Sprint 42', name: 'Host' });
+  await expect(page.locator('#room-display')).toContainText('Sprint 42');
+  await expect(ownRow(page).locator('.participant-name')).toHaveText('Host (You)');
+  await expectFacilitator(page);
+});
+
+test('create button is disabled while creating', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/rooms', async (route) => { await held; await route.continue(); });
+  await page.goto('/');
+  await page.fill('#room-name-input', 'Sprint 42');
+  await page.fill('#host-name-input', 'Host');
+  await waitForTurnstile(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#create-room-button')).toBeDisabled();
+  release();
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+});
+
+test('host refresh keeps Facilitator', async ({ page }) => {
+  await createRoom(page);
+  await expectFacilitator(page);
+  await page.reload();
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+  await expectFacilitator(page);
+});
+
+test('host reopens the room in a fresh tab of the same context and is Facilitator', async ({ page, context }) => {
+  const { inviteUrl } = await createRoom(page);
+  await expectFacilitator(page);
+  await page.close();
+
+  const reopened = await context.newPage();
+  await reopened.goto(inviteUrl);
+  expect(await reopened.evaluate(() => sessionStorage.length)).toBe(0);
+  await expect(reopened.locator('#join-name-input')).toBeVisible();
+  await reopened.fill('#join-name-input', 'Host');
+  await reopened.click('#join-button');
+  await expect(reopened.locator('#poker-room-section')).toBeVisible();
+  await expectFacilitator(reopened);
+});
+
+test('host of two rooms reopens the first in a fresh tab and is Facilitator', async ({ context }) => {
+  const first = await context.newPage();
+  const { inviteUrl } = await createRoom(first, { room: 'Room A' });
+  await expectFacilitator(first);
+  await first.close();
+  const second = await context.newPage();
+  await createRoom(second, { room: 'Room B' });
+  await expectFacilitator(second);
+
+  const reopened = await context.newPage();
+  await reopened.goto(inviteUrl);
+  await reopened.fill('#join-name-input', 'Host');
+  await reopened.click('#join-button');
+  await expect(reopened.locator('#room-display')).toContainText('Room A');
+  await expectFacilitator(reopened);
+});
+
+test('invite link from Share joins a second browser as Voter', async ({ page, context, browser }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await createRoom(page);
+  await page.click('#invite-menu-button');
+  await page.click('#copy-invite-link-button');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toMatch(/\/join\?token=[0-9a-f]{32}$/);
+
+  const other = await browser.newContext();
+  try {
+    const guest = await other.newPage();
+    await guest.goto(copied);
+    await guest.fill('#join-name-input', 'Guest');
+    await guest.click('#join-button');
+    await expect(ownRow(guest).locator('.participant-role')).toHaveText('(Voter)');
+    await expect(guest.locator('#facilitator-controls')).toBeHidden();
+  } finally {
+    await other.close();
+  }
+});
+
+test('hostKey travels only in the login frame body, never in a URL', async ({ page }) => {
+  const socketUrls = [];
+  const loginFrames = [];
+  page.on('websocket', (ws) => {
+    socketUrls.push(ws.url());
+    ws.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(payload);
+      if (frame.type === 'login') loginFrames.push(frame);
+    });
+  });
+
+  await createRoom(page);
+  const hostKey = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).at(-1).hostKey);
+  expect(hostKey).toMatch(/^[0-9a-f]{32}$/);
+  expect(page.url()).not.toContain(hostKey);
+  expect(page.url()).toMatch(/\/join\?token=[0-9a-f]{32}$/);
+
+  await expect.poll(() => loginFrames.length).toBeGreaterThan(0);
+  expect(loginFrames[0].payload.hostKey).toBe(hostKey);
+  expect(socketUrls.length).toBeGreaterThan(0);
+  for (const url of socketUrls) expect(url).not.toContain(hostKey);
+});
+
+const STORAGE_NOTICE = "Your browser blocked saving this room's host key. If you leave or refresh, you may need another facilitator to restore your Facilitator role.";
+const VERIFY_UNAVAILABLE = "Verification couldn't load. Check any content blocker for challenges.cloudflare.com, then reload.";
+
+function blockStorage(page, name) {
+  return page.addInitScript((storageName) => {
+    Object.defineProperty(window, storageName, {
+      configurable: true,
+      get() { throw new DOMException('The operation is insecure.', 'SecurityError'); },
+    });
+  }, name);
+}
+
+async function fillSplash(page) {
+  await page.goto('/');
+  await page.fill('#room-name-input', 'Sprint 42');
+  await page.fill('#host-name-input', 'Host');
+  await waitForTurnstile(page);
+}
+
+function countRoomPosts(page) {
+  const posts = [];
+  page.on('request', (req) => { if (req.method() === 'POST' && req.url().endsWith('/api/rooms')) posts.push(req); });
+  return posts;
+}
+
+async function joinByName(page) {
+  await expect(page.locator('#join-name-input')).toBeVisible();
+  await page.fill('#join-name-input', 'Host');
+  await page.click('#join-button');
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+}
+
+test('localStorage blocked: the notice shows before any room is created, Continue seats the Facilitator', async ({ page }) => {
+  await blockStorage(page, 'localStorage');
+  const posts = countRoomPosts(page);
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice-text')).toHaveText(STORAGE_NOTICE);
+  expect(posts).toHaveLength(0);
+  await page.click('#storage-continue-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+  expect(posts).toHaveLength(1);
+  await expectFacilitator(page);
+});
+
+test('sessionStorage blocked: no notice; the join page asks for a name and the hostKey seats the Facilitator', async ({ page }) => {
+  await blockStorage(page, 'sessionStorage');
+  const loginKeys = [];
+  page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => {
+    const frame = JSON.parse(payload);
+    if (frame.type === 'login') loginKeys.push(frame.payload.hostKey);
+  }));
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await joinByName(page);
+  await expectFacilitator(page);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).at(-1).hostKey);
+  expect(loginKeys[0]).toBe(stored);
+});
+
+test('both storages blocked: notice, Continue, name prompt, Facilitator', async ({ page }) => {
+  await blockStorage(page, 'localStorage');
+  await blockStorage(page, 'sessionStorage');
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice-text')).toHaveText(STORAGE_NOTICE);
+  await page.click('#storage-continue-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await joinByName(page);
+  await expectFacilitator(page);
+});
+
+test('probe passes but the host-key write fails: notice after creation, Continue enters the room', async ({ page }) => {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function guarded(key, value) {
+      if (key === 'scrumPokerHost') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return setItem.call(this, key, value);
+    };
+  });
+  const posts = countRoomPosts(page);
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice-text')).toHaveText(STORAGE_NOTICE);
+  expect(posts).toHaveLength(1);
+  expect(new URL(page.url()).pathname).toBe('/');
+  await page.click('#storage-continue-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+  await expectFacilitator(page);
+});
+
+async function expectVerifyUnavailable(page) {
+  await expect(page.locator('#verify-unavailable')).toBeVisible();
+  await expect(page.locator('#verify-unavailable-text')).toHaveText(VERIFY_UNAVAILABLE);
+  await expect(page.locator('#verify-reload-button')).toBeVisible();
+  await expect(page.locator('#create-room-button')).toBeDisabled();
+}
+
+test('Turnstile script blocked: verification message, Reload, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', (route) => route.abort());
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+});
+
+test('Turnstile widget error: verification message, Reload, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: "window.turnstile = { render(el, o) { setTimeout(() => o['error-callback']('110200'), 0); return 'w'; }, reset() {} };",
+  }));
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+});
+
+test('Turnstile script loads but never defines turnstile: verification message, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: '/* noop */',
+  }));
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+});
+
+test('Turnstile script hangs: verification message after the load timeout, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', () => {});
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#verify-unavailable')).toBeVisible({ timeout: 15000 });
+  await expectVerifyUnavailable(page);
+});
+
+test('/api/config fails: verification message, Create disabled', async ({ page }) => {
+  await page.route('**/api/config', (route) => route.fulfill({
+    status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>',
+  }));
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+  await expect(page.locator('#create-error')).toBeHidden();
+});

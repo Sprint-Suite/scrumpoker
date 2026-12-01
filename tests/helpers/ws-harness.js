@@ -3,34 +3,36 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const WebSocket = require('ws');
 
+const { addRoom } = require('../../lib/roomState');
 const { createWsServer } = require('../../lib/wsServer');
 
 const silent = { info() {}, warn() {}, error() {} };
-const SESSION = { entitled: true, userId: 'hub-u1', teams: [], company: { id: 'co1', name: 'Acme' } };
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((r) => { resolve = r; });
-  return { promise, resolve };
-}
-
-async function startServer(t, { limits = {}, verifySession = async () => SESSION, now, logger = silent } = {}) {
+// Sockets are admitted only by a room's share token.
+async function startServer(t, { limits = {}, now, logger = silent } = {}) {
   const server = http.createServer();
-  const wsServer = createWsServer({ server, rooms: new Map(), auth: { verifySession }, logger, limits, now });
+  const rooms = new Map();
+  const wsServer = createWsServer({ server, rooms, logger, limits, now });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     wsServer.stop();
     wsServer.wss.clients.forEach((ws) => ws.terminate());
     await new Promise((resolve) => server.close(resolve));
   });
-  return { port: server.address().port, wsServer };
+  return { port: server.address().port, wsServer, rooms };
+}
+
+function createRoomFor(server, displayName = 'Planning', now) {
+  const { room } = addRoom(server.rooms, displayName, now);
+  return { shareToken: room.shareToken, hostKey: room.hostKey };
 }
 
 // Resolves with the open socket, or with the HTTP status / error of a refused upgrade.
-function connect(port, { ip } = {}) {
+function connect(port, { ip, token } = {}) {
   return new Promise((resolve) => {
     const headers = ip ? { 'x-forwarded-for': ip } : {};
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
+    const query = token ? `?token=${token}` : '';
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws${query}`, { headers });
     // Record from the start: the server's first message can arrive with the handshake.
     ws.received = [];
     ws.on('message', (data) => ws.received.push(JSON.parse(data)));
@@ -70,4 +72,29 @@ function inbox(ws) {
   };
 }
 
-module.exports = { SESSION, closed, connect, deferred, inbox, silent, startServer, until };
+const stateWhere = (check) => (m) => m.type === 'updateState' && check(m.payload);
+
+// Connects by share token and logs in; resolves once this socket is seated and has its rejoin key.
+async function joinAs(port, token, payload) {
+  const { ws } = await connect(port, { token });
+  assert.ok(ws, 'the upgrade was refused');
+  const box = inbox(ws);
+  const { payload: { id } } = await box.next((m) => m.type === 'yourId');
+  const send = (type, body = {}) => ws.send(JSON.stringify({ type, payload: body }));
+  send('login', payload);
+  const joined = await box.next(stateWhere((s) => s.participants.some((p) => p.id === id)));
+  const key = (await box.next((m) => m.type === 'rejoinKey')).payload.key;
+  return { ws, box, id, send, key, joined: joined.payload };
+}
+
+module.exports = {
+  closed,
+  connect,
+  createRoomFor,
+  inbox,
+  joinAs,
+  silent,
+  startServer,
+  stateWhere,
+  until
+};

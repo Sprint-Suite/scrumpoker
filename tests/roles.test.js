@@ -8,7 +8,6 @@ const {
   canResetVotes,
   canRevealVotes,
   canVote,
-  getAssignedLoginRole,
   isFacilitator,
   isObserver,
   isValidRole
@@ -55,10 +54,4 @@ test('role changes are self-service unless changing another user', () => {
   assert.equal(canChangeRole(ROLES.OBSERVER, 'alice', 'alice'), true);
   assert.equal(canChangeRole(ROLES.FACILITATOR, 'alice', 'bob'), true);
   assert.equal(canChangeRole(ROLES.VOTER, 'alice', 'bob'), false);
-});
-
-test('requested facilitator is downgraded when a facilitator already exists', () => {
-  assert.equal(getAssignedLoginRole(ROLES.FACILITATOR, null), ROLES.FACILITATOR);
-  assert.equal(getAssignedLoginRole(ROLES.FACILITATOR, 'alice'), ROLES.VOTER);
-  assert.equal(getAssignedLoginRole(ROLES.OBSERVER, 'alice'), ROLES.OBSERVER);
 });

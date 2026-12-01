@@ -1,9 +1,7 @@
-const path = require('path');
 module.exports = require('@playwright/test').defineConfig({
   testDir: './tests/e2e',
-  // One server and one sessions DB are shared by the whole suite, and the specs
-  // seed a fixed session id, so concurrent files delete each other's auth row
-  // mid-test. fullyParallel only serialises within a file; this serialises across.
+  // One server holds every room in memory and the creation cap is per IP, so
+  // files run one at a time.
   fullyParallel: false,
   workers: 1,
   reporter: 'list',
@@ -19,10 +17,11 @@ module.exports = require('@playwright/test').defineConfig({
     reuseExistingServer: false,
     env: {
       PORT: '3066',
-      APP_NAME: 'poker',
-      HUB_BASE_URL: 'http://127.0.0.1:9',
-      HUB_API_KEY: 'test',
-      APP_SESSIONS_DB: path.join(__dirname, 'tests', 'e2e', '.data', 'poker-sessions.db'),
+      // Cloudflare's always-pass test keys; its test secret reports hostname example.com.
+      TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+      TURNSTILE_EXPECTED_HOSTNAME: 'example.com',
+      ROOM_CREATE_PER_IP_PER_HOUR: '1000',
     },
   },
 });

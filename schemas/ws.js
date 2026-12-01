@@ -9,14 +9,11 @@ const VOTE_VALUES = ["0", "1", "2", "3", "5", "8", "13", "?"];
 const ROLE_VALUES = ["Voter", "Observer", "Facilitator"];
 
 const SCHEMAS = {
-  // login: authenticated users supply name, role, room; anon users only supply name (role/room
-  // are optional because anon users are assigned a role server-side and their room comes from
-  // the WS token). We validate what CAN be provided — the handler enforces business rules.
+  // login: everyone is a guest admitted by the WS token; unknown keys such as role/room are stripped.
   login: z.object({
     name: z.string().min(1).max(80),
-    role: z.enum(ROLE_VALUES).optional(),
-    room: z.string().min(1).max(200).optional(),
     rejoinKey: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    hostKey: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   }),
 
   // vote: carry a single vote value from the allowed deck.
