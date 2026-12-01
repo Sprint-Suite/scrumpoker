@@ -99,16 +99,24 @@ test('concurrent creations at the cap: exactly one wins', async () => {
   assert.equal(rooms.size, 1);
 });
 
-test('a new IP past the tracked-IP cap -> 503 capacity without verify', async () => {
+test('the 11th attempt from one IPv6 /64 is limited across addresses', async () => {
+  const { app } = build();
+  for (let i = 1; i <= 10; i++) assert.equal((await post(app, `2001:db8:a:b::${i}`)).status, 201);
+  const res = await post(app, '2001:db8:a:b:ffff::77');
+  assert.equal(res.status, 429);
+  assert.equal((await post(app, '2001:db8:a:c::1')).status, 201, 'another /64 is unaffected');
+});
+
+test('a new client past the tracked-IP cap is still served, with one warning per window', async () => {
   let calls = 0;
-  const { app } = build({ maxTrackedIps: 2, verify: async () => { calls++; return { ok: false, reason: 'rejected' }; } });
-  assert.equal((await post(app, '8.8.8.1')).status, 403);
-  assert.equal((await post(app, '8.8.8.2')).status, 403);
-  const res = await post(app, '8.8.8.3');
-  assert.equal(res.status, 503);
-  assert.deepEqual(res.body, { error: 'capacity' });
-  assert.equal(calls, 2);
-  assert.equal((await post(app, '8.8.8.1')).status, 403, 'an IP already tracked is still served');
+  const warnings = [];
+  const logger = { warn: (...args) => warnings.push(args) };
+  const { app } = build({ maxTrackedIps: 1, logger, verify: async () => { calls++; return { ok: true }; } });
+  assert.equal((await post(app, '8.8.8.1')).status, 201);
+  assert.equal((await post(app, '8.8.8.2')).status, 201);
+  assert.equal((await post(app, '8.8.8.3')).status, 201);
+  assert.equal(calls, 3);
+  assert.equal(warnings.length, 1);
 });
 
 test('a request prunes only its own IP; others wait for the periodic sweep', () => {
