@@ -18,11 +18,11 @@ Two small, self-contained real-time collaboration web apps for agile ceremonies:
 |---|---|---|
 | Purpose | Planning-poker estimation rooms | Start/Stop/Continue retro boards + action tracking |
 | Path | `/var/www/scrumpoker` | `/var/www/retrospective` |
-| Port | 3000 | 3001 |
-| Domain | `scrum-poker.uk` | (placeholder `retro.example.com`) |
+| Port | 3005 | 3001 |
+| Domain | `sprintpoker.uk` | (placeholder `retro.example.com`) |
 | Runtime | Node.js + Express 5 + `ws` | Node.js + Express 4 + `ws` |
 | Persistence | **None** — fully in-memory | **SQLite** (`better-sqlite3`) |
-| Auth model | Suite session cookie, verified via `@suite/auth-client` | Suite session cookie, verified via `@suite/auth-client` |
+| Auth model | None: free public rooms, Turnstile on room creation, share-link guests | Suite session cookie, verified via `@suite/auth-client` |
 | Frontend | Vanilla HTML/CSS/JS, no build step | Vanilla HTML/CSS/JS, no build step |
 | Code shape | Modular (`lib/` + thin `server.js`) | `server.js` (~1.2k lines) + a growing `lib/` |
 | CI | GitHub Actions | GitHub Actions |
@@ -33,15 +33,11 @@ is plain ES served as static files under a strict Content-Security-Policy that
 forbids inline scripts and `eval`. Both sit behind Apache (TLS termination) and
 run as `systemd` services.
 
-They are **no longer independent codebases.** Both — along with `signal` and
-`raid` — depend on `@suite/auth-client`, pinned as `file:../suite/shared/auth-client`
-and resolved by relative path from the parent directory. Authentication is now
-the suite hub's job, not each app's.
-
-That coupling is the single most important thing to know before changing either
-app: the shared package is *linked*, not installed, so its own dependencies live
-in the sibling checkout and one `npm ci` there changes what all four apps load.
-None of them pick it up until restarted.
+Retrospective, `signal` and `raid` depend on `@suite/auth-client`, pinned as
+`file:../suite/shared/auth-client` and resolved by relative path from the parent
+directory. Scrum Poker no longer does: it is a free standalone tool with no
+Suite sign-in. It still reads the shared theme from the sibling `suite` checkout
+(`tests/theme-drift.test.js`).
 
 ---
 
@@ -51,7 +47,6 @@ None of them pick it up until restarted.
 
 - **Node.js** (CI targets Node 24; host currently runs v20.19.6).
 - **Production dependencies** (`package.json`):
-  - `@suite/auth-client` — `file:../suite/shared/auth-client`; session verification.
   - `express` `^5.1.0` — HTTP server, static files, JSON body parsing.
   - `ws` `^8.18.2` — WebSocket server.
   - `uuid` `^11.1.0` — per-connection user IDs (`uuidv4`).
@@ -67,12 +62,14 @@ None of them pick it up until restarted.
 
 | Module | Responsibility |
 |---|---|
-| `lib/httpApp.js` | Builds the Express app: security headers, no-cache headers, static serving, admin REST API, `/health`. |
+| `lib/httpApp.js` | Builds the Express app: security headers (per-path Referrer-Policy, Turnstile CSP), no-cache headers, static serving, `/health`. |
+| `lib/roomCreation.js` | `POST /api/rooms`: per-IP and global caps, Turnstile check, room creation. |
+| `lib/turnstile.js` | Turnstile config and server-side `siteverify`. |
+| `lib/roomSweep.js` | Sweeps expired rooms every 5 s and closes their sockets. |
 | `lib/wsServer.js` | Creates the `ws` server on path `/ws`, routes inbound messages, manages the `participants` registry, wires rate limiting. |
 | `lib/wsHandlers.js` | Per-message-type business logic (login, vote, reveal, reset, end, next round, change role, exit). |
 | `lib/roomState.js` | Room lifecycle: create/join/leave/touch, facilitator (re)assignment, idle expiry, room-state snapshots. |
 | `lib/roles.js` | Role constants (`Voter`, `Observer`, `Facilitator`) and permission predicates. |
-| `lib/upgradeAuth.js` | Decides whether a WebSocket upgrade is allowed, from the auth-client's `verifySession` + the raw Cookie header. |
 | `lib/validate.js` | zod-backed validation for WS messages and HTTP payloads. |
 | `lib/logger.js` | pino logger construction and redaction rules. |
 | `lib/contrast.js` | Colour-contrast helpers backing the theme tests. |
@@ -83,13 +80,11 @@ matching `tests/*.test.js`.
 
 ### 2.3 Data Model & State
 
-**Entirely in-memory. Nothing survives a process restart.** With the access-key
-files gone, the app holds no state of its own on disk; sessions live in the
-hub-written SQLite file it only reads.
+**Entirely in-memory. Nothing survives a process restart.** The app holds no state on disk.
 
 - `rooms` — `Map<roomName, { users: Set<userId>, lastActive, votesRevealed, facilitatorIds }>`.
 - `participants` — object keyed by `userId` holding the live `ws` socket, role, name, vote, room.
-- Rooms idle for **60 minutes** are swept every minute (`expireRooms`).
+- Rooms are swept every 5 s (`lib/roomSweep.js`): **1 hour** idle, **8 hours** maximum, or **10 minutes** if never claimed.
 - Card deck (fixed): `['0','1','2','3','5','8','13','?']`.
 - Roles: **Voter** (can vote), **Observer** (cannot), **Facilitator** (can vote + reveal/reset/manage). First user into a room becomes facilitator. A facilitator can add one co-facilitator (at most two, company members only, equal powers); members cannot promote themselves. When the last facilitator leaves or steps down, the role passes to another company member.
 
@@ -109,22 +104,16 @@ hub-written SQLite file it only reads.
   any broadcast also "touches" the room so live sessions are never expired.
 - Invalid JSON / unknown type → `{ type: 'error', ... }`.
 
-### 2.5 Authentication & Authorization
+### 2.5 Access Model
 
-- **Suite session cookies.** A `poker_session` cookie is verified through
-  `@suite/auth-client`'s `verifySession`; the session must also be `entitled`.
-  Unauthenticated visitors are bounced to the hub dashboard.
-- WebSocket upgrades are gated by the same check (`lib/upgradeAuth.js`), so an
-  unauthenticated upgrade is rejected with **401** rather than being accepted
-  and policed later.
-- Anonymous players can join a room through a **share link** carrying a token,
-  without a suite session, and cannot facilitate.
-- Sessions are stored in a local SQLite file, written by the hub and read by
-  each app (`APP_SESSIONS_DB`).
-- **The access-key model is gone.** `keys.json`, `lib/accessKeys.js`,
-  `manageKeys.js`, `lib/loginRateLimiter.js`, `lib/adminActivity.js` and the
-  entire `/admin` surface were removed; `/admin` now returns **404**, which a
-  test pins.
+- **No accounts.** A visitor passes a Cloudflare Turnstile check on the splash
+  page and creates a room (`POST /api/rooms`), which returns a share token and a
+  host key.
+- Guests join through the **share link** (`/join?token=...`). The host key lets
+  the creator reclaim Facilitator rights; a guest can be promoted to Facilitator.
+- Room creation is capped per client IP per hour (`ROOM_CREATE_PER_IP_PER_HOUR`)
+  and globally.
+- `/admin` returns **404**; the access-key and Suite session code is gone.
 
 ### 2.6 Security Posture
 
@@ -132,18 +121,19 @@ hub-written SQLite file it only reads.
   (no inline, no `eval`), `object-src 'none'`, `frame-ancestors 'none'`,
   `form-action 'self'`, `upgrade-insecure-requests`.
 - Full hardening header set: HSTS, `X-Content-Type-Options`, `X-Frame-Options:
-  DENY`, COOP / COEP (`require-corp`) / CORP, `Referrer-Policy`,
-  `Permissions-Policy`, `Origin-Agent-Cluster`, `X-Permitted-Cross-Domain-Policies`.
+  DENY`, COOP / CORP, `Referrer-Policy` (`no-referrer`, except the splash page's
+  `strict-origin-when-cross-origin`), `Permissions-Policy`, `Origin-Agent-Cluster`,
+  `X-Permitted-Cross-Domain-Policies`. The CSP allows `https://challenges.cloudflare.com`
+  in `script-src` and `frame-src` for Turnstile.
 - `Server` and `X-Powered-By` headers stripped; `etag` disabled; all responses
   `no-store`.
 - `express.json({ limit: '8kb' })`.
 - `trust proxy` = 1 (correct client IP from `X-Forwarded-For` behind Apache).
-- Rate limiting moved out with the access-key login it protected; authentication
-  is now the hub's responsibility.
+- The server binds `127.0.0.1`, so the per-IP caps rely on Apache's appended `X-Forwarded-For`.
 
 ### 2.7 Frontend
 
-- Static files in `public/`: `index.html`, `join.html` (anonymous share-link
+- Static files in `public/`: `index.html` (splash), `join.html` (share-link
   entry), `license.html`, plus `js/app.js` (~1k lines), `js/join.js`,
   `js/cardDeck.js`, `js/clipboard.js`, and `css/poker.css` +
   `css/instrument-core.css` (the synced Instrument theme). `js/oscilloscope.js`
@@ -158,22 +148,18 @@ hub-written SQLite file it only reads.
 - **Unit tests:** `node --test` over `tests/*.test.js` (one per `lib/` module).
 - **E2E:** Playwright (`tests/e2e/`) — smoke, multi-user room, anonymous join,
   header waves. Headless Chrome, **serial: `workers: 1`**, because the specs
-  share one server and one sessions DB and seed a fixed session id;
-  `fullyParallel: false` alone only serialises *within* a file.
+  share one server; `fullyParallel: false` alone only serialises *within* a file.
 - **CI** — `.github/workflows/ci.yml`, GitHub Actions on PR + push. It checks
-  out **`davidmjackson/suite` as a sibling**, because `@suite/auth-client` and
-  the theme foundation are resolved by relative path, and installs the linked
-  package's own dependencies separately — `npm ci` here does not pull them.
-  Then Node 24 → syntax pass → `npm test` (135) → `npm run test:e2e` (9) →
-  `npm audit --omit=dev`.
+  out **`davidmjackson/suite` as a sibling**, because the theme foundation is
+  resolved by relative path. Then Node 24 → syntax pass → `npm test` →
+  `npm run test:e2e` → `npm audit --omit=dev`.
 
 ### 2.9 Operations
 
 - `GET /health` → `{ status, version, commit, uptime, rooms }` (unauthenticated).
-- Runs as the `scrumpoker` `systemd` service on port 3000 behind **Apache**
-  (TLS, `/ws` proxied with `Upgrade`; vhosts in `suite/infrastructure/apache/`).
-  Deployment runbook in `docs/deployment.md`, which also documents the sibling
-  `suite` checkout this repo needs.
+- Runs as the `scrumpoker` `systemd` service, bound to `127.0.0.1`, behind **Apache**
+  (TLS, `/ws` proxied with `Upgrade`).
+  Deployment runbook in `docs/deployment.md`.
 - Custom free-use license; in-app page at `/license` (and `/licence`).
 
 ---

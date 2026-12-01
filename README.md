@@ -15,65 +15,64 @@
   - `perMessageDeflate: false`
 - Removed private IP references from frontend comments (`public/js/app.js`).
 
-## Production reverse proxy (Nginx)
+## How it works
 
-Use a reverse proxy in front of Node and terminate TLS at Nginx.
+Sprintpoker is a free public tool with no sign-in.
 
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name scrum-poker.uk;
+1. A visitor opens the splash page, passes a Cloudflare Turnstile check and creates a room.
+2. The room opens, and the creator receives a host key (saved in their browser).
+3. The creator copies the share link (`/join?token=...`) and sends it to guests.
+4. Guests open the link, pick a name and join. The host can promote a guest to Facilitator.
 
-    # TLS config from certbot / your CA
-    ssl_certificate /etc/letsencrypt/live/scrum-poker.uk/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/scrum-poker.uk/privkey.pem;
+Rooms expire after 1 hour idle, 8 hours in total, or 10 minutes if nobody ever
+claims them. Rooms live only in memory, so a restart ends them. Setup and
+environment: `docs/deployment.md`.
 
-    # Security headers at edge (mirror app values)
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
-    add_header Cross-Origin-Resource-Policy "same-origin" always;
-    add_header Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=(), browsing-topics=()" always;
+## Production reverse proxy (Apache)
 
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 65s;
-    }
+Apache terminates TLS and proxies to Node, which listens on `127.0.0.1` only.
+Apache appends the client address to `X-Forwarded-For`, which the app trusts.
 
-    location /ws {
-        proxy_pass http://127.0.0.1:3000/ws;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 600s;
-    }
-}
+```apache
+<VirtualHost *:443>
+    ServerName sprintpoker.uk
+    # TLS directives from certbot / your CA
 
-server {
-    listen 80;
-    server_name scrum-poker.uk;
-    return 301 https://$host$request_uri;
-}
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always setifempty Referrer-Policy "no-referrer"
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Cross-Origin-Resource-Policy "same-origin"
+    Header always set Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
+
+    ProxyPass /ws ws://127.0.0.1:3005/ws
+    ProxyPassReverse /ws ws://127.0.0.1:3005/ws
+    ProxyPass / http://127.0.0.1:3005/
+    ProxyPassReverse / http://127.0.0.1:3005/
+
+    # %U logs the path without the query string, so share tokens stay out of the log.
+    LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
+    CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
+</VirtualHost>
 ```
+
+The app sends `Referrer-Policy: no-referrer` everywhere except the splash page,
+where it sends `strict-origin-when-cross-origin` because Turnstile needs the
+origin referrer. The edge only supplies a default (`setifempty`) so it never
+overrides the app's value. The app's CSP allows `https://challenges.cloudflare.com`
+in `script-src` and `frame-src`; do not replace it at the edge.
+
+The deployed vhost file is named
+`scrum-poker.uk-le-ssl.conf` for historical reasons; the domain is `sprintpoker.uk`.
 
 ## Production runtime tweaks
 
 - Run Node with a process manager (systemd or pm2) and automatic restart.
 - Use `/health` after deployment to confirm `status`, active room count, app
   version, and deployed commit.
-- Bind Node to localhost only when behind Nginx (`127.0.0.1`) unless you need direct LAN access.
+- Bind Node to localhost only when behind Apache (`127.0.0.1`, which the app already does).
 - Use firewall rules to expose only `80/443` publicly.
-- Set `SCRUM_POKER_ADMIN_KEY` before using `/admin` for team access and invite management.
-- Set `SCRUM_POKER_ACTIVITY_FILE` to a persistent private path if you want the admin audit trail stored outside the app directory.
 - Keep dependencies updated (`npm audit` + planned patch windows).
 - Re-run the scanner after deployment and keep exceptions documented.
 - Deployment runbook: `docs/deployment.md`.

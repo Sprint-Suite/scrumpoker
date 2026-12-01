@@ -1,4 +1,4 @@
-# Scrum Poker Deployment
+# Sprintpoker Deployment
 
 This runbook documents the current deployment assumptions after moving the repository to GitHub.
 
@@ -56,29 +56,16 @@ Use feature branches for development work and merge to `main` after checks pass.
 
 ## The sibling `suite` checkout
 
-This repository resolves two things by relative path from its own parent
-directory, so `suite` must be cloned alongside it:
+`tests/theme-drift.test.js` reads the Instrument foundation from
+`../suite/shared/theme`, so `suite` must be cloned alongside this repository:
 
 ```text
 <parent>/scrumpoker
 <parent>/suite
 ```
 
-- `package.json` pins `@suite/auth-client` as `file:../suite/shared/auth-client`
-- `tests/theme-drift.test.js` reads the Instrument foundation from
-  `../suite/shared/theme`
-
-`@suite/auth-client` is *linked*, not installed, so `npm ci` here does not pull
-its dependencies (`better-sqlite3` among them) into this tree. Install them in
-the sibling once:
-
-```bash
-cd ../suite/shared/auth-client && npm ci
-```
-
-Skipping that leaves the link resolvable but unloadable, and the failure shows up
-as `Cannot find module 'better-sqlite3'` in the WebSocket tests rather than as an
-install error.
+The app itself has no runtime dependency on `suite`; only the theme drift test
+and CI do.
 
 ## Local Verification
 
@@ -113,24 +100,17 @@ CI is defined in:
 ```
 
 It checks out this repository and `davidmjackson/suite` as siblings under the
-runner workspace, reproducing the layout described above, then runs:
+runner workspace, then runs:
 
-- `npm ci` in `suite/shared/auth-client` (the linked package's own dependencies)
 - `npm ci`
-- a load check on `@suite/auth-client` — `require`, not `require.resolve`, so a
-  link that resolves but cannot load fails here rather than mid-suite
-- `npx playwright install --with-deps chromium`
-- `node --check server.js`
-- `node --check playwright.config.js`
-- syntax checks for `lib/*.js`
-- syntax checks for `public/js/*.js`
-- syntax checks for `tests/*.test.js` and `tests/e2e/*.js`
+- `npx playwright install --only-shell chromium` (browser cached by Playwright version)
+- `node --check` on `server.js`, `playwright.config.js`, `lib/*.js`, `public/js/*.js`, `tests/*.test.js` and `tests/e2e/*.js`
 - `npm test`
 - `npm run test:e2e`
 - `npm audit --omit=dev`
 
 The suite checkout tracks its default branch, so a change to the Instrument
-foundation can turn this repository's CI red — which is what
+foundation can turn this repository's CI red, which is what
 `tests/theme-drift.test.js` is for.
 
 CI uses Node.js 24 and opts JavaScript actions into the Node 24 runtime with `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true`.
@@ -177,48 +157,86 @@ Install production dependencies:
 npm ci --omit=dev
 ```
 
-Start the app with the existing runtime manager, for example systemd or pm2. The app defaults to port `3000` unless `PORT` is set.
+Run the app under systemd (`scrumpoker.service`). It listens on `127.0.0.1` only,
+so the reverse proxy is the sole way in.
 
-The app expects a local keys file by default:
+### Environment
 
-```text
-keys.json
-```
+| Variable | Required | Meaning |
+|---|---|---|
+| `PORT` | no | Listen port on `127.0.0.1`. Default `3005`. The Apache `ProxyPass` target must match. |
+| `TURNSTILE_SITE_KEY` | yes | Cloudflare Turnstile site key served to the splash page. Startup fails without it. |
+| `TURNSTILE_SECRET_KEY` | yes | Turnstile secret used for server-side verification. Startup fails without it. |
+| `TURNSTILE_EXPECTED_HOSTNAME` | no | Hostname the Turnstile token must have been issued for. Default `sprintpoker.uk`. |
+| `ROOM_CREATE_PER_IP_PER_HOUR` | no | Room creations allowed per client IP per hour. Integer 1 to 10000. Default `10`. |
 
-To use a different keys file path, set:
+`.env.example` lists them with placeholder values. Keep the real env file out of
+git and treat the Turnstile secret as a secret.
 
-```bash
-SCRUM_POKER_KEYS_FILE=/path/to/keys.json
-```
+The app no longer reads the `HUB_*` variables, `COOKIE_DOMAIN`,
+`APP_SESSIONS_DB`, `APP_NAME` or `APP_BASE_URL`. Delete them from the production
+env file.
 
-Keep `keys.json` out of git. Treat access keys as secrets.
+Rooms live only in process memory, so a restart ends every live room. Restart
+between sessions.
 
-Access keys are stored as salted hashes. A legacy plaintext keys file keeps
-working — the server verifies plaintext keys and rewrites each record as a hash
-on the next admin change. To convert an existing file in one explicit step,
-run:
+## Deploy-time checks
 
-```bash
-node manageKeys.js migrate
-```
+Run each of these, one at a time, on the production box and confirm the result
+before moving on.
 
-A raw access key is shown only when it is created or rotated and cannot be
-retrieved afterwards; rotate the key from `/admin` if it is lost.
+1. **The app is reachable only on loopback.** From the server:
 
-The in-app team access and invite manager is available at `/admin` only when this environment variable is set:
+   ```bash
+   curl -fsS -w '\n' http://127.0.0.1:3005/health
+   ```
 
-```bash
-SCRUM_POKER_ADMIN_KEY=replace-with-a-long-random-secret
-```
+   From any other machine, `http://194.164.124.172:3005/health` must refuse the
+   connection.
 
-Do not reuse a team access key as the admin key.
+2. **The vhost proxies `/` and `/ws` and appends `X-Forwarded-For`.** The live vhost
+   file is `/etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf`. The filename
+   is historical; the public domain is `sprintpoker.uk`. Confirm it contains:
+
+   ```apache
+   ProxyPass /ws ws://127.0.0.1:3005/ws
+   ProxyPassReverse /ws ws://127.0.0.1:3005/ws
+   ProxyPass / http://127.0.0.1:3005/
+   ProxyPassReverse / http://127.0.0.1:3005/
+   ```
+
+   mod_proxy appends the peer address to any client-supplied `X-Forwarded-For`,
+   and the app trusts only the last entry (`trust proxy 1`). Do not add
+   `ProxyAddHeaders Off` or a `RequestHeader` rule that overwrites or unsets it.
+
+3. **Access logs record no query strings.** The share token travels in
+   `/join?token=...`, and `%r` would write it to disk. In the vhost, define a
+   format that uses `%U` (path only) and point `CustomLog` at it:
+
+   ```apache
+   LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
+   CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
+   ```
+
+   Verify on the box with `grep -rn "CustomLog" /etc/apache2/sites-enabled/`, then
+   request `/join?token=probe` and confirm `probe` appears nowhere in the log.
+   Remove or re-point any other `CustomLog` in the vhost that still uses `%r` or
+   the `combined` format.
+
+4. **Turnstile widget exists.** In the Cloudflare dashboard create a Turnstile widget
+   for hostname `sprintpoker.uk`. Put its site key and secret in
+   `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the service's env file.
+
+5. **The real widget passes.** After the restart, open `https://sprintpoker.uk/` in a
+   browser, complete the challenge and create a room. Automated tests stub
+   the verification and cannot prove this.
 
 ## Health Check
 
-After restarting the app, verify the public health endpoint and frontend cache-buster:
+After restarting the app, verify the public health endpoint:
 
 ```bash
-curl -fsS https://scrum-poker.uk/health && printf '\n' && curl -fsS https://scrum-poker.uk/ | grep 'js/app.js'
+curl -fsS -w '\n' https://sprintpoker.uk/health
 ```
 
 Expected response shape:
@@ -233,23 +251,14 @@ Expected response shape:
 }
 ```
 
-The `printf '\n'` keeps the shell prompt from appearing on the same line as the JSON health response.
-
-For a local-only check on the server, use:
+Service logs need sudo:
 
 ```bash
-curl -fsS http://127.0.0.1:3000/health && printf '\n'
+sudo journalctl -u scrumpoker -n 50 --no-pager
 ```
-
-Then smoke-test the public site and WebSocket path through the reverse proxy when the change affects room workflows.
 
 ## Reverse Proxy
 
-Terminate TLS at the reverse proxy and forward HTTP and WebSocket traffic to Node:
-
-```text
-/   -> http://127.0.0.1:3000
-/ws -> http://127.0.0.1:3000/ws
-```
-
-Mirror the app's security headers at the edge where practical. See `README.md` for the current Nginx example.
+Production uses Apache, not Nginx. It terminates TLS and forwards HTTP and
+WebSocket traffic to Node; see the directives in check 2 above. The example
+vhost with mirrored security headers is in `README.md`.
