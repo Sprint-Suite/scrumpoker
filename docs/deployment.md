@@ -146,7 +146,11 @@ Confirm the printed commit matches the merged `main` commit you intend to deploy
 Then restart and check the service:
 
 ```bash
-sudo systemctl restart scrumpoker && sudo systemctl status scrumpoker --no-pager
+sudo systemctl restart scrumpoker
+```
+
+```bash
+sudo systemctl status scrumpoker --no-pager
 ```
 
 ## Runtime
@@ -205,6 +209,13 @@ before moving on.
    ProxyPassReverse / http://127.0.0.1:3000/
    ```
 
+   The vhost needs `proxy`, `proxy_http`, `proxy_wstunnel` and `headers` enabled.
+   Check the WebSocket module:
+
+   ```bash
+   apache2ctl -M | grep proxy_wstunnel
+   ```
+
    mod_proxy appends the peer address to any client-supplied `X-Forwarded-For`,
    and the app trusts only the last entry (`trust proxy 1`). Do not add
    `ProxyAddHeaders Off` or a `RequestHeader` rule that overwrites or unsets it.
@@ -218,16 +229,33 @@ before moving on.
    CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
    ```
 
-   Verify on the box with `grep -rn "CustomLog" /etc/apache2/sites-enabled/`, then
-   request `/join?token=probe` and confirm `probe` appears nowhere in the log.
+   Verify on the box, one command at a time. First list every `CustomLog` in use:
+
+   ```bash
+   grep -rn "CustomLog" /etc/apache2/sites-enabled/
+   ```
+
+   Then send a request carrying a probe token:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' "https://sprintpoker.uk/join?token=probe"
+   ```
+
+   Then count the probe in the access log (use the path from the `CustomLog` line;
+   the expected count is `0`):
+
+   ```bash
+   sudo grep -c probe /var/log/apache2/sprintpoker-access.log
+   ```
+
    Remove or re-point any other `CustomLog` in the vhost that still uses `%r` or
    the `combined` format.
 
-4. **Turnstile widget exists.** In the Cloudflare dashboard create a Turnstile widget
+4. **Turnstile widget exists (manual, Cloudflare dashboard; no command).** In the Cloudflare dashboard create a Turnstile widget
    for hostname `sprintpoker.uk`. Put its site key and secret in
    `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the service's env file.
 
-5. **The real widget passes.** After the restart, open `https://sprintpoker.uk/` in a
+5. **The real widget passes (manual browser check; no command).** After the restart, open `https://sprintpoker.uk/` in a
    browser, complete the challenge and create a room. Automated tests stub
    the verification and cannot prove this.
 

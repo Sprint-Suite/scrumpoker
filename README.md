@@ -41,7 +41,6 @@ Apache appends the client address to `X-Forwarded-For`, which the app trusts.
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "DENY"
-    Header always setifempty Referrer-Policy "no-referrer"
     Header always set Cross-Origin-Opener-Policy "same-origin"
     Header always set Cross-Origin-Resource-Policy "same-origin"
     Header always set Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
@@ -57,11 +56,19 @@ Apache appends the client address to `X-Forwarded-For`, which the app trusts.
 </VirtualHost>
 ```
 
-The app sends `Referrer-Policy: no-referrer` everywhere except the splash page,
-where it sends `strict-origin-when-cross-origin` because Turnstile needs the
-origin referrer. The edge only supplies a default (`setifempty`) so it never
-overrides the app's value. The app's CSP allows `https://challenges.cloudflare.com`
-in `script-src` and `frame-src`; do not replace it at the edge.
+The app owns `Referrer-Policy`, per page: `no-referrer` everywhere except the
+splash page, which sends `strict-origin-when-cross-origin` because Turnstile
+needs the origin referrer. Do not set it at the edge; any `Header` rule for it
+would override the app's value and break Turnstile. The app's CSP allows
+`https://challenges.cloudflare.com` in `script-src` and `frame-src`; do not
+replace it at the edge either.
+
+Required Apache modules: `proxy`, `proxy_http`, `proxy_wstunnel` and `headers`.
+Check that the WebSocket module is loaded:
+
+```bash
+apache2ctl -M | grep proxy_wstunnel
+```
 
 The deployed vhost file is named
 `scrum-poker.uk-le-ssl.conf` for historical reasons; the domain is `sprintpoker.uk`.

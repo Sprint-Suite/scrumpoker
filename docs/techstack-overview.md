@@ -86,7 +86,7 @@ matching `tests/*.test.js`.
 - `participants` — object keyed by `userId` holding the live `ws` socket, role, name, vote, room.
 - Rooms are swept every 5 s (`lib/roomSweep.js`): **1 hour** idle, **8 hours** maximum, or **10 minutes** if never claimed.
 - Card deck (fixed): `['0','1','2','3','5','8','13','?']`.
-- Roles: **Voter** (can vote), **Observer** (cannot), **Facilitator** (can vote + reveal/reset/manage). First user into a room becomes facilitator. A facilitator can add one co-facilitator (at most two, company members only, equal powers); members cannot promote themselves. When the last facilitator leaves or steps down, the role passes to another company member.
+- Roles: **Voter** (can vote), **Observer** (cannot), **Facilitator** (can vote + reveal/reset/manage). The first participant into a room becomes facilitator. A facilitator can add one co-facilitator (at most two, equal powers); anyone in the room, guests included, is eligible, and others cannot promote themselves. When the last facilitator leaves or steps down, the role passes to another participant in the room.
 
 ### 2.4 WebSocket Protocol
 
@@ -349,10 +349,10 @@ the shared auth-client's `verifySession`, not a hand-rolled HMAC token.
 | Express major version | **5.x** | **4.x** |
 | `ws` version | 8.18.2 | 8.17.1 |
 | Persistence | In-memory only (ephemeral) | SQLite, durable, normalized + migrations |
-| State on restart | Rooms & votes lost (keys/audit kept) | Fully restored from DB |
-| Auth mechanism | Suite session cookie (`@suite/auth-client`) | Suite session cookie (`@suite/auth-client`) |
-| User identity | From the suite session; anonymous share-link joins supported | From the suite session |
-| Team store | Hub-side (company on the session) | `teams` table in SQLite |
+| State on restart | Rooms & votes lost | Fully restored from DB |
+| Auth mechanism | None; Turnstile on room creation, share-token joins | Suite session cookie (`@suite/auth-client`) |
+| User identity | Self-chosen display name per join | From the suite session |
+| Team store | None (rooms are ephemeral) | `teams` table in SQLite |
 | Admin gate | Removed — `/admin` returns 404 | `admin` role + `Admin` team key |
 | WebSocket path | Dedicated `/ws` | Same server, query-string routed |
 | WS origin check | None (relies on CSP/proxy) | `RETRO_ALLOWED_ORIGINS` enforced |
@@ -360,7 +360,7 @@ the shared auth-client's `verifySession`, not a hand-rolled HMAC token.
 | Unit test coverage | Per-module test files | Per-concern test files |
 | CI | GitHub Actions | GitHub Actions |
 | Body size limit | 8 KB | 1 MB |
-| Security headers | Full set incl. HSTS/COOP/COEP/CORP | Lighter set (HSTS etc. left to the edge) |
+| Security headers | Full set incl. HSTS/COOP/CORP | Lighter set (HSTS etc. left to the edge) |
 | Audit log | Removed with the admin surface | None |
 | Config loading | Env vars directly | `dotenv` + `.env` |
 
@@ -368,8 +368,9 @@ the shared auth-client's `verifySession`, not a hand-rolled HMAC token.
 
 - Node + Express + `ws`; vanilla static frontend; no framework; no build step.
 - Strict CSP forbidding inline JS / `eval`; external-asset-only policy.
-- **`@suite/auth-client` for session verification** — the convergence in the
-  2026-05 draft has since been extracted into an actual shared package.
+- **`@suite/auth-client` for session verification** (Retrospective, signal and
+  raid; Scrum Poker no longer uses it) — the convergence in the 2026-05 draft
+  was extracted into an actual shared package.
 - `/health` endpoint; `X-Forwarded-For`-aware client IP behind Apache.
 - Apache reverse proxy + TLS at the edge + `systemd` service per app.
 - Structured `pino` logging with redaction; `zod` validation.
@@ -394,17 +395,17 @@ the shared auth-client's `verifySession`, not a hand-rolled HMAC token.
    │  systemd svc     │     │  systemd svc      │
    │  node :3000      │     │  node :3001       │
    │  in-memory state │     │  SQLite retros.db │
-   │  suite session   │     │  .env config      │
+   │  no auth         │     │  .env config      │
    └──────────────────┘     └───────────────────┘
 ```
 
-The hub (`suite-hub`, :3004) sits alongside these and owns authentication;
-`signal` and `raid` are two further apps on the same pattern. All four apps read
-sessions written by the hub.
+The hub (`suite-hub`, :3004) sits alongside these and owns authentication for
+Retrospective, `signal` and `raid`, which read sessions written by the hub.
+Scrum Poker does not use it.
 
 - Each app is a single Node process (no clustering, no worker threads).
-- Each binds `0.0.0.0` and is fronted by Apache; production guidance is to bind
-  to `127.0.0.1` and expose only 80/443 via firewall.
+- Scrum Poker binds `127.0.0.1`; the others are fronted by Apache and should
+  bind `127.0.0.1` too, exposing only 80/443 via firewall.
 - No container/orchestration layer — bare `systemd` units.
 - **Operational note:** the tool/development host is *not* the production
   server. On the dev host, both run as `systemd` services
@@ -462,14 +463,14 @@ the wish-list.
 **Extracted** into `suite/shared/`:
 
 - **`auth-client`** — session verification (`verifySession`), the sessions-DB
-  store, and the Express wiring. Consumed by scrumpoker, retrospective, signal
-  and raid, all by relative path.
+  store, and the Express wiring. Consumed by retrospective, signal and raid, all by
+  relative path. Scrum Poker dropped it.
 - **`theme`** — the Instrument foundation (tokens, `instrument-core.css`,
   glyphs, oscilloscope) plus a **drift checker** each app runs as a test, so a
   synced asset cannot quietly diverge from source.
 
 **Deleted rather than extracted** — the access-key model they belonged to is
-gone, replaced by hub sessions: the key store, the admin audit log, the login
+gone (replaced by hub sessions in the other apps, and by free share-link rooms in Scrum Poker): the key store, the admin audit log, the login
 rate limiter and the admin surface.
 
 **Still duplicated per app** and worth a look if a fifth is built: the
@@ -489,9 +490,9 @@ Of the eight questions the 2026-05 draft raised, four have been answered by
 what shipped since. They are recorded as settled so nobody re-opens them:
 
 1. **Consolidation vs. independence — settled: consolidated.** `@suite/auth-client`
-   and `shared/theme` are real shared packages (§8).
-2. **Auth standardization — settled.** Both apps moved to hub-issued session
-   cookies; the hand-rolled HMAC token and the access-key model are both gone.
+   (not used by Scrum Poker) and `shared/theme` are real shared packages (§8).
+2. **Auth standardization — settled.** Retrospective moved to hub-issued session
+   cookies and Scrum Poker to no auth at all; the hand-rolled HMAC token and the access-key model are both gone.
 3. **Code organization — settled in practice.** Retrospective has grown a `lib/`
    and shed ~460 lines from `server.js`; the house style is scrumpoker's layout.
 4. **CI baseline — settled.** Both apps have pipelines, and so does the `suite`
