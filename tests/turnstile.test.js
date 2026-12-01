@@ -56,3 +56,23 @@ test('timeout -> unavailable', async () => {
   const verify = make(hang, 20);
   assert.deepEqual(await verify('tok', '1.2.3.4'), { ok: false, reason: 'unavailable' });
 });
+
+test('constructor throws without secret', () => {
+  assert.throws(() => createTurnstileVerifier({ expectedHostname: HOST }), /secret/);
+  assert.throws(() => createTurnstileVerifier({ secret: '', expectedHostname: HOST }), /secret/);
+});
+
+test('constructor throws without expectedHostname', () => {
+  assert.throws(() => createTurnstileVerifier({ secret: 's3cret' }), /expectedHostname/);
+  assert.throws(() => createTurnstileVerifier({ secret: 's3cret', expectedHostname: '' }), /expectedHostname/);
+});
+
+test('200 non-JSON body -> unavailable', async () => {
+  const verify = make(async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad'); } }));
+  assert.deepEqual(await verify('tok', '1.2.3.4'), { ok: false, reason: 'unavailable' });
+});
+
+test('200 null body -> unavailable', async () => {
+  const verify = make(reply(null));
+  assert.deepEqual(await verify('tok', '1.2.3.4'), { ok: false, reason: 'unavailable' });
+});
