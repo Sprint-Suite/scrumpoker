@@ -135,31 +135,11 @@ git switch main
 git pull --ff-only origin main
 ```
 
-For normal deployments after a PR has been merged to `main`, run the pull and commit confirmation as one command:
-
-```bash
-cd /var/www/scrumpoker && git fetch origin && git switch main && git pull --ff-only origin main && git rev-parse --short=12 HEAD
-```
-
-Confirm the printed commit matches the merged `main` commit you intend to deploy.
-
-Then restart and check the service:
-
-```bash
-sudo systemctl restart scrumpoker
-```
-
-```bash
-sudo systemctl status scrumpoker --no-pager
-```
+For a normal deployment after a PR has merged to `main`, follow the
+[deploy runbook](#deploy-runbook) below. The order matters: Apache is made safe
+before the new app can create share links.
 
 ## Runtime
-
-Install production dependencies:
-
-```bash
-npm ci --omit=dev
-```
 
 Run the app under systemd (`scrumpoker.service`). It listens on `127.0.0.1` only,
 so the reverse proxy is the sole way in.
@@ -184,80 +164,186 @@ env file.
 Rooms live only in process memory, so a restart ends every live room. Restart
 between sessions.
 
-## Deploy-time checks
+## Deploy runbook
 
-Run each of these, one at a time, on the production box and confirm the result
-before moving on.
+Run these in order, one command at a time, in the same terminal on the
+production box (`ssh ionos`). Confirm each result before the next step. The old
+app keeps serving until step D1.
 
-1. **The app is reachable only on loopback.** From the server:
+### A. App prep (old app keeps running)
+
+1. Pull the merged `main`:
 
    ```bash
-   curl -fsS -w '\n' http://127.0.0.1:3000/health
+   git -C /var/www/scrumpoker pull --ff-only origin main
    ```
 
-   From any other machine, `http://194.164.124.172:3000/health` must refuse the
-   connection.
+2. Install production dependencies:
 
-2. **The vhost proxies `/` and `/ws` and appends `X-Forwarded-For`.** The live vhost
-   file is `/etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf`. The filename
-   is historical; the public domain is `sprintpoker.uk`. Confirm it contains:
+   ```bash
+   npm ci --omit=dev --prefix /var/www/scrumpoker
+   ```
+
+3. Discover the env file the unit reads. Look for the `EnvironmentFile=` line;
+   that path is the env file for the rest of this runbook:
+
+   ```bash
+   systemctl cat scrumpoker
+   ```
+
+4. Edit that file (manual). Set `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and
+   `PORT=3000`, and delete the removed variables listed under Environment. Keys come
+   from the Cloudflare dashboard: create a Turnstile widget for hostname
+   `sprintpoker.uk` first.
+
+5. Check each key on its own without printing values. Each command must print `1`.
+   Use the path from step 3 as `ENVFILE`:
+
+   ```bash
+   sudo grep -c '^TURNSTILE_SITE_KEY=..*' ENVFILE
+   ```
+
+   ```bash
+   sudo grep -c '^TURNSTILE_SECRET_KEY=..*' ENVFILE
+   ```
+
+   ```bash
+   sudo grep -c '^PORT=3000$' ENVFILE
+   ```
+
+### B. Apache first, before the new app can create rooms
+
+The share token travels in `/join?token=...`, so no log may record query strings.
+Debian's `other-vhosts-access-log` conf writes `%r` (the full request line,
+query included) for every virtual host that has no `CustomLog` of its own, so it
+must go too.
+
+1. List every log destination, including piped and non-default ones:
+
+   ```bash
+   sudo apache2ctl -S
+   ```
+
+   ```bash
+   sudo grep -rn "CustomLog\|TransferLog\|ErrorLog\|LogFormat" /etc/apache2
+   ```
+
+   Note every file or pipe target these show; step C greps each one.
+
+2. Disable the Debian catch-all:
+
+   ```bash
+   sudo a2disconf other-vhosts-access-log
+   ```
+
+3. Edit the vhost (manual) so its `CustomLog` uses a query-free format. The live
+   file is `/etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf`; the name is
+   historical and the public domain is `sprintpoker.uk`:
+
+   ```bash
+   sudoedit /etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf
+   ```
+
+   It must contain these lines (`%U` is the path without the query string), and
+   no other `CustomLog` using `%r` or `combined`:
 
    ```apache
+   LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
+   CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
    ProxyPass /ws ws://127.0.0.1:3000/ws
    ProxyPassReverse /ws ws://127.0.0.1:3000/ws
    ProxyPass / http://127.0.0.1:3000/
    ProxyPassReverse / http://127.0.0.1:3000/
    ```
 
-   The vhost needs `proxy`, `proxy_http`, `proxy_wstunnel` and `headers` enabled.
-   Check the WebSocket module:
+   Apache appends the peer address to any client `X-Forwarded-For`, and the app
+   trusts only the last entry (`trust proxy 1`). Do not add `ProxyAddHeaders Off`
+   or a `RequestHeader` rule that overwrites or unsets it. Do not set
+   `Referrer-Policy` or the CSP at the edge; the app owns both.
+
+4. Enable the modules:
 
    ```bash
-   apache2ctl -M | grep proxy_wstunnel
+   sudo a2enmod proxy proxy_http proxy_wstunnel headers
    ```
 
-   mod_proxy appends the peer address to any client-supplied `X-Forwarded-For`,
-   and the app trusts only the last entry (`trust proxy 1`). Do not add
-   `ProxyAddHeaders Off` or a `RequestHeader` rule that overwrites or unsets it.
-
-3. **Access logs record no query strings.** The share token travels in
-   `/join?token=...`, and `%r` would write it to disk. In the vhost, define a
-   format that uses `%U` (path only) and point `CustomLog` at it:
-
-   ```apache
-   LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
-   CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
-   ```
-
-   Verify on the box, one command at a time. First list every `CustomLog` in use:
+5. Test, then reload:
 
    ```bash
-   grep -rn "CustomLog" /etc/apache2/sites-enabled/
+   sudo apache2ctl configtest
    ```
-
-   Then send a request carrying a probe token:
 
    ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' "https://sprintpoker.uk/join?token=probe"
+   sudo systemctl reload apache2
    ```
 
-   Then count the probe in the access log (use the path from the `CustomLog` line;
-   the expected count is `0`):
+### C. Probe before restarting the app
+
+1. Generate a one-off probe value:
 
    ```bash
-   sudo grep -c probe /var/log/apache2/sprintpoker-access.log
+   PROBE=$(openssl rand -hex 8)
    ```
 
-   Remove or re-point any other `CustomLog` in the vhost that still uses `%r` or
-   the `combined` format.
+2. Send it as both a path and a query token:
 
-4. **Turnstile widget exists (manual, Cloudflare dashboard; no command).** In the Cloudflare dashboard create a Turnstile widget
-   for hostname `sprintpoker.uk`. Put its site key and secret in
-   `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the service's env file.
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' "https://sprintpoker.uk/probe-$PROBE?token=$PROBE"
+   ```
 
-5. **The real widget passes (manual browser check; no command).** After the restart, open `https://sprintpoker.uk/` in a
-   browser, complete the challenge and create a room. Automated tests stub
-   the verification and cannot prove this.
+3. Positive check: the vhost's own access log must contain the path exactly once
+   (expected `1`). This proves the request reached this vhost and was logged:
+
+   ```bash
+   sudo grep -c "probe-$PROBE" /var/log/apache2/sprintpoker-access.log
+   ```
+
+4. Negative check: every log destination found in B1 must not contain the token
+   (expected `0` each). Include the default directory, and every path outside
+   `/var/log/apache2` or the target file of a piped logger that B1 revealed:
+
+   ```bash
+   sudo grep -rc "token=$PROBE" /var/log/apache2
+   ```
+
+   Because the probe path is unique and step 3 proved it was logged, a `0` here
+   cannot mean the request simply went unlogged. A non-zero count means a log
+   still records queries: fix it before going further.
+
+### D. Cutover
+
+1. Restart the app:
+
+   ```bash
+   sudo systemctl restart scrumpoker
+   ```
+
+2. Check the service:
+
+   ```bash
+   sudo systemctl status scrumpoker --no-pager
+   ```
+
+3. Loopback health. The app refuses to start without both Turnstile keys, so a
+   healthy answer also proves they were read. The app listens on `127.0.0.1` only;
+   `http://194.164.124.172:3000/health` from another machine must refuse the
+   connection:
+
+   ```bash
+   curl -fsS -w '\n' http://127.0.0.1:3000/health
+   ```
+
+4. Manual browser check, no command: open `https://sprintpoker.uk/`, complete the
+   real Turnstile challenge and create a room. Automated tests stub the
+   verification and cannot prove this.
+
+5. Only then deploy the Hub tile, which publishes the link.
+
+Service logs need sudo:
+
+```bash
+sudo journalctl -u scrumpoker -n 50 --no-pager
+```
 
 ## Health Check
 
@@ -279,14 +365,8 @@ Expected response shape:
 }
 ```
 
-Service logs need sudo:
-
-```bash
-sudo journalctl -u scrumpoker -n 50 --no-pager
-```
-
 ## Reverse Proxy
 
 Production uses Apache, not Nginx. It terminates TLS and forwards HTTP and
-WebSocket traffic to Node; see the directives in check 2 above. The example
+WebSocket traffic to Node. The directives are in runbook step B3, and an example
 vhost with mirrored security headers is in `README.md`.

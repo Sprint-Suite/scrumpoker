@@ -64,11 +64,9 @@ would override the app's value and break Turnstile. The app's CSP allows
 replace it at the edge either.
 
 Required Apache modules: `proxy`, `proxy_http`, `proxy_wstunnel` and `headers`.
-Check that the WebSocket module is loaded:
-
-```bash
-apache2ctl -M | grep proxy_wstunnel
-```
+Enabling them, disabling Debian's query-logging catch-all, and probing the logs
+before the app restarts are covered step by step in the
+[deploy runbook](docs/deployment.md#deploy-runbook).
 
 The deployed vhost file is named
 `scrum-poker.uk-le-ssl.conf` for historical reasons; the domain is `sprintpoker.uk`.
