@@ -7,7 +7,7 @@ const {
   sweepHeartbeat,
   trackSocket
 } = require('../lib/heartbeat');
-const { ROOM_IDLE_MS, expireRooms, joinRoom } = require('../lib/roomState');
+const { ROOM_IDLE_MS, isRoomExpired, joinRoom } = require('../lib/roomState');
 
 const OPEN = 1;
 const CLOSED = 3;
@@ -80,7 +80,7 @@ test('a room with a connected participant survives past the expiry window', () =
   for (let now = HEARTBEAT_INTERVAL_MS; now <= ROOM_IDLE_MS * 2; now += HEARTBEAT_INTERVAL_MS) {
     sweepHeartbeat({ sockets: [ws], participants, rooms, now });
     ws.listeners.pong();
-    assert.deepEqual(expireRooms(rooms, now), []);
+    assert.equal(isRoomExpired(rooms.get('alpha'), now), false);
   }
 
   assert.equal(rooms.has('alpha'), true);
@@ -113,9 +113,7 @@ test('an abandoned room still expires once its sockets are closed', () => {
   const result = sweepHeartbeat({ sockets: [ws], participants, rooms, now: 1000 });
   assert.deepEqual(result.keptAlive, [], 'a closed socket does not keep a room alive');
 
-  const expired = expireRooms(rooms, ROOM_IDLE_MS + 1);
-  assert.deepEqual(expired, ['ghost']);
-  assert.equal(rooms.has('ghost'), false);
+  assert.equal(isRoomExpired(rooms.get('ghost'), ROOM_IDLE_MS + 1), true);
 });
 
 test('a socket awaiting its pong does not keep a room alive', () => {

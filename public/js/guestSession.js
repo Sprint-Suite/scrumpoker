@@ -1,5 +1,6 @@
 (function attachGuestSession(window) {
     const STORAGE_KEY = 'scrumPokerGuest';
+    const HOST_KEY = 'scrumPokerHost';
 
     function load(storage, token) {
         try {
@@ -21,6 +22,23 @@
         try {
             storage.removeItem(STORAGE_KEY);
         } catch { /* storage unavailable */ }
+    }
+
+    // One room only: creating a new room replaces the previous host entry.
+    function saveHost(storage, { token, hostKey }) {
+        try {
+            storage.setItem(HOST_KEY, JSON.stringify({ token, hostKey }));
+        } catch { /* storage unavailable: a refresh loses the host role */ }
+    }
+
+    function loadHostKey(storage, token) {
+        try {
+            const entry = JSON.parse(storage.getItem(HOST_KEY));
+            if (!entry || entry.token !== token || !entry.hostKey) return null;
+            return entry.hostKey;
+        } catch {
+            return null;
+        }
     }
 
     // Measured with a monotonic clock: the wall clock can jump.
@@ -77,5 +95,5 @@
         return { begin, active: () => active, schedule, stop };
     }
 
-    window.ScrumPokerGuestSession = { load, save, clear, createRetryWindow, createReconnector };
+    window.ScrumPokerGuestSession = { load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector };
 })(window);

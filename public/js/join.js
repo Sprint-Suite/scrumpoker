@@ -157,7 +157,8 @@
     function wireSocket(name) {
         ws.onopen = () => {
             everOpened = true;
-            ws.send(JSON.stringify({ type: 'login', payload: { name, rejoinKey: rejoinKey || undefined } }));
+            const hostKey = guestSession.loadHostKey(localStorage, token) || undefined;
+            ws.send(JSON.stringify({ type: 'login', payload: { name, rejoinKey: rejoinKey || undefined, hostKey } }));
         };
 
         ws.onmessage = (event) => {

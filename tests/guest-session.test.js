@@ -11,7 +11,7 @@ function loadGuestSession() {
   }
   return win.ScrumPokerGuestSession;
 }
-const { load, save, clear, createRetryWindow, createReconnector } = loadGuestSession();
+const { load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector } = loadGuestSession();
 
 function stubStorage() {
   const data = new Map();
@@ -44,6 +44,27 @@ test("clear removes the entry", () => {
   save(storage, { token: "t1", name: "Guest", rejoinKey: KEY });
   clear(storage);
   assert.equal(load(storage, "t1"), null);
+});
+
+test("saveHost/loadHostKey round-trip", () => {
+  const storage = stubStorage();
+  saveHost(storage, { token: "t1", hostKey: KEY });
+  assert.equal(loadHostKey(storage, "t1"), KEY);
+});
+
+test("loadHostKey for another token is null", () => {
+  const storage = stubStorage();
+  saveHost(storage, { token: "t1", hostKey: KEY });
+  saveHost(storage, { token: "t2", hostKey: "b".repeat(32) });
+  assert.equal(loadHostKey(storage, "t1"), null);
+  assert.equal(loadHostKey(storage, "t3"), null);
+});
+
+test("storage throwing → null, no exception", () => {
+  const boom = () => { throw new Error("denied"); };
+  const storage = { getItem: boom, setItem: boom, removeItem: boom };
+  assert.doesNotThrow(() => saveHost(storage, { token: "t1", hostKey: KEY }));
+  assert.equal(loadHostKey(storage, "t1"), null);
 });
 
 test("the retry window expires at exactly windowMs", () => {

@@ -9,7 +9,6 @@ const {
   createRoom,
   isRoomExpired,
   normalizeFacilitators,
-  expireRooms,
   getRoomParticipants,
   getRoomState,
   joinRoom,
@@ -90,22 +89,6 @@ test('isRoomExpired applies the unclaimed, lifetime and idle deadlines', () => {
   assert.equal(isRoomExpired(claimed, 5000 + ROOM_IDLE_MS + 1), true);
 });
 
-test('expireRooms removes only expired rooms and returns their keys', () => {
-  const rooms = new Map();
-  const stale = createRoom(0);
-  const fresh = createRoom(0);
-  fresh.claimed = true;
-  fresh.lastActive = ROOM_UNCLAIMED_MS;
-  rooms.set('stale', stale);
-  rooms.set('fresh', fresh);
-
-  const expired = expireRooms(rooms, ROOM_UNCLAIMED_MS + 1);
-
-  assert.deepEqual(expired, ['stale']);
-  assert.equal(rooms.has('stale'), false);
-  assert.equal(rooms.has('fresh'), true);
-});
-
 test('touchRoom refreshes activity and keeps a claimed room alive', () => {
   const rooms = new Map();
   const room = joinRoom(rooms, 'active', 'alice', 100);
@@ -113,7 +96,7 @@ test('touchRoom refreshes activity and keeps a claimed room alive', () => {
 
   const touched = touchRoom(rooms, 'active', 100 + ROOM_IDLE_MS);
   assert.equal(touched.lastActive, 100 + ROOM_IDLE_MS);
-  assert.deepEqual(expireRooms(rooms, 100 + ROOM_IDLE_MS + 1), []);
+  assert.equal(isRoomExpired(touched, 100 + ROOM_IDLE_MS + 1), false);
 
   assert.equal(touchRoom(rooms, 'missing'), null);
 });
