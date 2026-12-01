@@ -18,7 +18,7 @@ Two small, self-contained real-time collaboration web apps for agile ceremonies:
 |---|---|---|
 | Purpose | Planning-poker estimation rooms | Start/Stop/Continue retro boards + action tracking |
 | Path | `/var/www/scrumpoker` | `/var/www/retrospective` |
-| Port | 3000 (prod; code default 3005) | 3001 |
+| Port | 3000 | 3001 |
 | Domain | `sprintpoker.uk` | (placeholder `retro.example.com`) |
 | Runtime | Node.js + Express 5 + `ws` | Node.js + Express 4 + `ws` |
 | Persistence | **None** — fully in-memory | **SQLite** (`better-sqlite3`) |
@@ -58,14 +58,18 @@ Suite sign-in. It still reads the shared theme from the sibling `suite` checkout
 
 ### 2.2 Process & Module Layout
 
-`server.js` is a thin composition root (~60 lines). Real logic lives in `lib/`:
+`server.js` is a thin composition root (~40 lines). Real logic lives in `lib/`:
 
 | Module | Responsibility |
 |---|---|
 | `lib/httpApp.js` | Builds the Express app: security headers (per-path Referrer-Policy, Turnstile CSP), no-cache headers, static serving, `/health`. |
 | `lib/roomCreation.js` | `POST /api/rooms`: per-IP and global caps, Turnstile check, room creation. |
+| `lib/overflowLimiter.js` | Fixed-memory room-creation accounting for clients that arrive while the exact per-IP log is full. |
 | `lib/turnstile.js` | Turnstile config and server-side `siteverify`. |
 | `lib/roomSweep.js` | Sweeps expired rooms every 5 s and closes their sockets. |
+| `lib/wsLimits.js` | Client-IP resolution, per-IP and global socket caps, upgrade-attempt window, per-socket message token bucket. |
+| `lib/guestSeats.js` | Rejoin keys, facilitator seat holds for dropped guests, host-key matching and seat takeover. |
+| `lib/heartbeat.js` | Ping/pong liveness for sockets. |
 | `lib/wsServer.js` | Creates the `ws` server on path `/ws`, routes inbound messages, manages the `participants` registry, wires rate limiting. |
 | `lib/wsHandlers.js` | Per-message-type business logic (login, vote, reveal, reset, end, next round, change role, exit). |
 | `lib/roomState.js` | Room lifecycle: create/join/leave/touch, facilitator (re)assignment, idle expiry, room-state snapshots. |
@@ -82,11 +86,11 @@ matching `tests/*.test.js`.
 
 **Entirely in-memory. Nothing survives a process restart.** The app holds no state on disk.
 
-- `rooms` — `Map<roomName, { users: Set<userId>, lastActive, votesRevealed, facilitatorIds }>`.
+- `rooms` — `Map<roomKey, room>`, keyed by a random 32-hex room key. A room holds `users: Set<userId>`, `facilitatorIds`, `votesRevealed`, `displayName`, `shareToken`, `hostKey`, `hostGuestKey`, `guestKeys: Map<rejoinKey, userId>`, `holds: Map` (facilitator seats held for dropped guests), `createdAt`, `lastActive` and `claimed`.
 - `participants` — object keyed by `userId` holding the live `ws` socket, role, name, vote, room.
 - Rooms are swept every 5 s (`lib/roomSweep.js`): **1 hour** idle, **8 hours** maximum, or **10 minutes** if never claimed.
 - Card deck (fixed): `['0','1','2','3','5','8','13','?']`.
-- Roles: **Voter** (can vote), **Observer** (cannot), **Facilitator** (can vote + reveal/reset/manage). The first participant into a room becomes facilitator. A facilitator can add one co-facilitator (at most two, equal powers); anyone in the room, guests included, is eligible, and others cannot promote themselves. When the last facilitator leaves or steps down, the role passes to another participant in the room.
+- Roles: **Voter** (can vote), **Observer** (cannot), **Facilitator** (can vote + reveal/reset/manage). The room's creator becomes facilitator by logging in with the host key returned at creation; if no facilitator is present and no seat is held, the role passes to someone in the room. A facilitator can add one co-facilitator (at most two, equal powers); anyone in the room, guests included, is eligible, and others cannot promote themselves. When the last facilitator leaves or steps down, the role passes to another participant in the room.
 
 ### 2.4 WebSocket Protocol
 
@@ -133,10 +137,13 @@ matching `tests/*.test.js`.
 
 ### 2.7 Frontend
 
-- Static files in `public/`: `index.html` (splash), `join.html` (share-link
-  entry), `license.html`, plus `js/app.js` (~1k lines), `js/join.js`,
+- Static files in `public/`: `index.html` (splash: Turnstile and room
+  creation, `js/splash.js` + `js/turnstileWidget.js`), `join.html` (the room
+  itself, `js/join.js`), `privacy.html`, plus `js/guestSession.js`,
+  `js/reconnect.js`, `js/facilitatorControls.js`, `js/voteResults.js`,
   `js/cardDeck.js`, `js/clipboard.js`, and `css/poker.css` +
-  `css/instrument-core.css` (the synced Instrument theme). `js/oscilloscope.js`
+  `css/instrument-core.css` (the synced Instrument theme). The licence opens as
+  a popup (`js/licence-modal.js`); `/license` redirects to the Hub. `js/oscilloscope.js`
   is synced but not loaded: poker's header band uses the static
   `images/room-banner.webp` instead of the animated trace.
   `admin.html` / `js/admin.js` were removed with the admin surface.
@@ -272,7 +279,7 @@ the shared auth-client's `verifySession`, not a hand-rolled HMAC token.
 ### 3.7 Authentication & Authorization
 
 - **Suite session cookies**, verified through `@suite/auth-client`'s
-  `verifySession` — the same mechanism as Scrum Poker. WebSocket upgrades go
+  `verifySession`, as in `signal` and `raid`. WebSocket upgrades go
   through `lib/upgradeAuth.js`, which also admits a valid board **share token**
   for anonymous participants.
 - **Tenancy by company.** A board carries `company_id`; `lib/companyAccess.js`
