@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const request = require('supertest');
-const { createRoomHandler } = require('../lib/roomCreation');
+const { createAttemptLog, createRoomHandler } = require('../lib/roomCreation');
 
 const OK = async () => ({ ok: true });
 const body = { roomName: 'Sprint 42', turnstileToken: 'tok' };
@@ -97,4 +97,39 @@ test('concurrent creations at the cap: exactly one wins', async () => {
   const loser = a.status === 503 ? a : b;
   assert.deepEqual(loser.body, { error: 'capacity' });
   assert.equal(rooms.size, 1);
+});
+
+test('a new IP past the tracked-IP cap -> 503 capacity without verify', async () => {
+  let calls = 0;
+  const { app } = build({ maxTrackedIps: 2, verify: async () => { calls++; return { ok: false, reason: 'rejected' }; } });
+  assert.equal((await post(app, '8.8.8.1')).status, 403);
+  assert.equal((await post(app, '8.8.8.2')).status, 403);
+  const res = await post(app, '8.8.8.3');
+  assert.equal(res.status, 503);
+  assert.deepEqual(res.body, { error: 'capacity' });
+  assert.equal(calls, 2);
+  assert.equal((await post(app, '8.8.8.1')).status, 403, 'an IP already tracked is still served');
+});
+
+test('a request prunes only its own IP; others wait for the periodic sweep', () => {
+  let t = 1_000_000;
+  const log = createAttemptLog(() => t, { maxTrackedIps: 100, sweepEveryMs: 60_000 });
+  for (let i = 0; i < 50; i++) assert.equal(log.tryRecord(`9.9.9.${i}`, 10), 'ok');
+  t += 60 * 60 * 1000 - 30_000;
+  log.tryRecord('9.9.9.0', 10);
+  t += 30_001;
+  log.tryRecord('9.9.9.0', 10);
+  assert.equal(log.trackedIps(), 50, 'a per-request call must not scan other IPs');
+  t += 60_000;
+  log.tryRecord('9.9.9.0', 10);
+  assert.equal(log.trackedIps(), 1, 'the periodic sweep drops every stale IP');
+});
+
+test('stale IPs swept on schedule free the cap for new ones', () => {
+  let t = 1_000_000;
+  const log = createAttemptLog(() => t, { maxTrackedIps: 1, sweepEveryMs: 60_000 });
+  assert.equal(log.tryRecord('a', 10), 'ok');
+  assert.equal(log.tryRecord('b', 10), 'full');
+  t += 60 * 60 * 1000 + 1;
+  assert.equal(log.tryRecord('b', 10), 'ok');
 });
