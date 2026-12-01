@@ -148,6 +148,7 @@ so the reverse proxy is the sole way in.
 
 | Variable | Required | Meaning |
 |---|---|---|
+| `NODE_ENV` | yes | Set to `production`. Without it the error handler returns error details to visitors. |
 | `PORT` | no | Listen port on `127.0.0.1`. Default `3000`. The Apache `ProxyPass` target must match. |
 | `TURNSTILE_SITE_KEY` | yes | Cloudflare Turnstile site key served to the splash page. Startup fails without it. |
 | `TURNSTILE_SECRET_KEY` | yes | Turnstile secret used for server-side verification. Startup fails without it. |
@@ -159,7 +160,8 @@ git and treat the Turnstile secret as a secret.
 
 The app no longer reads the `HUB_*` variables, `COOKIE_DOMAIN`,
 `APP_SESSIONS_DB`, `APP_NAME` or `APP_BASE_URL`. Delete them from the production
-env file.
+env file once the new app is running: the unit has `Restart=on-failure`, so an
+old app that crashed before the cutover would need them to come back.
 
 Do not remove `HUB_API_KEY_POKER` from the **Hub's** env file: `suite/hub/config.js`
 still `required()`s it, so the Hub would refuse to start. Drop it there only after
@@ -197,7 +199,7 @@ front end in front of the old server for the whole Apache window.
    ```
 
 3. Edit that file (manual). Set `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and
-   `PORT=3000`, and delete the removed variables listed under Environment. Keys come
+   `PORT=3000`. Leave the removed variables until after D. Keys come
    from the Cloudflare dashboard: create a Turnstile widget for hostname
    `sprintpoker.uk` first.
 
@@ -221,7 +223,8 @@ front end in front of the old server for the whole Apache window.
 The share token travels in `/join?token=...`, so no log may record query strings.
 Debian's `other-vhosts-access-log` conf writes `%r` (the full request line,
 query included) for every virtual host that has no `CustomLog` of its own, so it
-must go too. Every grep below uses `-R`, not `-r`: the entries in
+must go too. Vhosts without their own `CustomLog` (Retro, and Signal on port
+80) then have no access log. Every grep below uses `-R`, not `-r`: the entries in
 `sites-enabled` and `conf-enabled` are symlinks, and `-r` skips them without a
 word.
 
@@ -251,12 +254,13 @@ word.
    sudo a2disconf other-vhosts-access-log
    ```
 
-3. Edit the app vhost (manual). The live file is
-   `/etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf`; the name is
-   historical and the public domain is `sprintpoker.uk`:
+3. Edit the app vhost (manual). Each domain has its own pair of files in
+   `/etc/apache2/sites-available/`: `sprintpoker.uk.conf` and
+   `sprintpoker.uk-le-ssl.conf`, `scrum-poker.uk.conf` and
+   `scrum-poker.uk-le-ssl.conf`. The app vhost is the 443 one for `sprintpoker.uk`:
 
    ```bash
-   sudoedit /etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf
+   sudoedit /etc/apache2/sites-available/sprintpoker.uk-le-ssl.conf
    ```
 
    Its `ServerName` must be `sprintpoker.uk` with no `ServerAlias`, and it must
@@ -287,9 +291,11 @@ word.
    `www.scrum-poker.uk` must not reach the app. In every other vhost step 1
    noted (the three aliases on 443, and all four names on 80), remove the
    `ProxyPass`, `ProxyPassReverse` and `RewriteRule`/`RewriteCond` lines, keep
-   the TLS lines, and add exactly these. If an alias is a `ServerAlias` of the
-   app vhost, move it into its own vhost with these lines and that
-   certificate's TLS lines:
+   the TLS lines, and add exactly these. The other three files become redirect
+   vhosts, keeping their `ServerAlias`. `www.sprintpoker.uk` on 443 is a
+   `ServerAlias` of the app vhost: move it into a second `<VirtualHost *:443>`
+   in the same file, with these lines and the same `sprintpoker.uk`
+   certificate lines (that certificate covers both names):
 
    ```apache
    Redirect permanent / https://sprintpoker.uk/
@@ -328,6 +334,9 @@ word.
    ```bash
    sudo certbot renew --dry-run
    ```
+
+   A `rateLimited` "Service busy" failure is the staging server, not the
+   config. Retry that one certificate with `--cert-name sprintpoker.uk`.
 
 8. Check each redirect. Every command must print
    `301 https://sprintpoker.uk/r-check?x=1`:
