@@ -203,7 +203,7 @@ test('reassignFacilitatorIfLeaving promotes the next room member', () => {
   };
 
   leaveRoom(rooms, 'alpha', 'alice', 200);
-  reassignFacilitatorIfLeaving(rooms, participants, 'alpha', 'alice');
+  reassignFacilitatorIfLeaving({ rooms, participants, roomName: 'alpha', userId: 'alice' });
 
   assert.deepEqual(rooms.get('alpha').facilitatorIds, ['bob']);
   assert.equal(participants.bob.role, 'Facilitator');
@@ -237,13 +237,13 @@ test('getRoomParticipants does not leak the socket', () => {
   assert.equal(out[0].name, 'U');
 });
 
-test('normalizeFacilitators treats anonymous participants as eligible', () => {
+test('normalizeFacilitators promotes the longest-present participant', () => {
   const rooms = new Map();
   joinRoom(rooms, 'co1-r', 'anon1');
-  joinRoom(rooms, 'co1-r', 'auth1');
+  joinRoom(rooms, 'co1-r', 'anon2');
   const participants = {
-    anon1: { id: 'anon1', role: 'Voter', roomName: 'co1-r', authed: false },
-    auth1: { id: 'auth1', role: 'Voter', roomName: 'co1-r', authed: true },
+    anon1: { id: 'anon1', role: 'Voter', roomName: 'co1-r' },
+    anon2: { id: 'anon2', role: 'Voter', roomName: 'co1-r' },
   };
   assert.deepEqual(normalizeFacilitators(rooms, participants, 'co1-r'), ['anon1']);
   assert.equal(participants.anon1.role, 'Facilitator');
@@ -262,7 +262,7 @@ test('normalizeFacilitators keeps a co-facilitator when one leaves', () => {
   };
 
   leaveRoom(rooms, 'alpha', 'alice', 200);
-  reassignFacilitatorIfLeaving(rooms, participants, 'alpha', 'alice');
+  reassignFacilitatorIfLeaving({ rooms, participants, roomName: 'alpha', userId: 'alice' });
 
   assert.deepEqual(room.facilitatorIds, ['bob']);
   assert.equal(participants.carol.role, 'Voter');
@@ -305,7 +305,7 @@ test('normalizeFacilitators hands a leaving guest facilitator seat to the next g
   assert.deepEqual(normalizeFacilitators(rooms, participants, 'alpha'), ['g1']);
 
   leaveRoom(rooms, 'alpha', 'g1', 200);
-  reassignFacilitatorIfLeaving(rooms, participants, 'alpha', 'g1');
+  reassignFacilitatorIfLeaving({ rooms, participants, roomName: 'alpha', userId: 'g1' });
 
   assert.deepEqual(room.facilitatorIds, ['g2']);
   assert.equal(participants.g2.role, 'Facilitator');

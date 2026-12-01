@@ -149,7 +149,7 @@ test('valid type with invalid payload is dropped: socket stays open and state is
 });
 
 test('login with missing name is dropped: no room state broadcast occurs', async (t) => {
-  const { port, token, hostKey } = await startServer(t);
+  const { port, token } =  await startServer(t);
 
   // Connect a client but send a login with no name (fails schema — name required).
   const client = await connectClient(t, port, token);
@@ -248,12 +248,13 @@ test('a guest cannot rejoin a room after its session ended', async (t) => {
 
   const aliceEnded = waitForMessage(alice.ws, (m) => m.type === 'sessionEnded');
   const guestEnded = waitForMessage(guest.ws, (m) => m.type === 'sessionEnded');
+  const guestClosed = harness.closed(guest.ws);
   send(alice.ws, 'endSession', {});
   await Promise.all([aliceEnded, guestEnded]);
 
-  const refused = waitForMessage(guest.ws, (m) => m.type === 'error');
-  send(guest.ws, 'login', { name: 'Guest' });
-  assert.match((await refused).payload.message, /closed|invalid/);
+  assert.equal(await guestClosed, 1000);
+  const retry = await harness.connect(port, { token });
+  assert.equal(retry.status, 401);
 });
 
 test('a malformed login frame is logged without any of its content', async (t) => {

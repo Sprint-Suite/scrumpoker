@@ -385,6 +385,7 @@ test('facilitator can end a room session for every participant', async (t) => {
   send(bob.ws, 'endSession', {});
   await voterEndSessionError;
 
+  const bobClosed = harness.closed(bob.ws);
   const aliceEnded = waitForMessage(
     alice.ws,
     (message) => message.type === 'sessionEnded' && message.payload?.message === 'Session ended by facilitator.'
@@ -398,11 +399,36 @@ test('facilitator can end a room session for every participant', async (t) => {
   await Promise.all([aliceEnded, bobEnded]);
 
   assert.equal(server.rooms.size, 0);
+  assert.equal(await bobClosed, 1000);
+});
 
-  const loggedOutError = waitForMessage(
-    bob.ws,
-    (message) => message.type === 'error' && message.payload?.message === 'Not logged in.'
-  );
-  send(bob.ws, 'vote', { vote: '8' });
-  await loggedOutError;
+test('expired room is refused at login before the sweep runs', async (t) => {
+  const clock = { now: 1_000_000 };
+  const server = await harness.startServer(t, { now: () => clock.now, limits: { roomSweepMs: 3_600_000 } });
+  const { shareToken, hostKey } = harness.createRoomFor(server);
+  const [room] = server.rooms.values();
+  room.createdAt = clock.now;
+  clock.now += 600_001;
+  const { ws } = await harness.connect(server.port, { token: shareToken });
+  const box = harness.inbox(ws);
+  ws.send(JSON.stringify({ type: 'login', payload: { name: 'Late', hostKey } }));
+  const error = await box.next((m) => m.type === 'error');
+  assert.equal(error.payload.message, 'This room has closed or the link is invalid.');
+});
+
+test('message to a room past its 8h deadline closes the sockets', async (t) => {
+  const clock = { now: 1_000_000 };
+  const server = await harness.startServer(t, { now: () => clock.now, limits: { roomSweepMs: 3_600_000 } });
+  const { shareToken, hostKey } = harness.createRoomFor(server);
+  const [room] = server.rooms.values();
+  room.createdAt = clock.now;
+  const alice = await harness.joinAs(server.port, shareToken, { name: 'Alice', hostKey });
+  const closing = harness.closed(alice.ws);
+  clock.now += 28_800_001;
+  room.lastActive = clock.now;
+  alice.send('vote', { vote: '5' });
+  const ended = await alice.box.next((m) => m.type === 'sessionEnded');
+  assert.equal(ended.payload.message, 'This room has expired.');
+  assert.equal(await closing, 1000);
+  assert.equal(server.rooms.size, 0);
 });

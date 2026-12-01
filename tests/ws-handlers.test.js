@@ -36,7 +36,7 @@ function createHarness(t) {
 function participant(id, roomName, overrides = {}) {
   return {
     id,
-    ws: { userId: id },
+    ws: { userId: id, close() {} },
     name: id,
     role: ROLES.VOTER,
     vote: null,
@@ -632,18 +632,18 @@ test('a held guest returning to a room with two facilitators joins as Voter', (t
   assert.deepEqual(room.facilitatorIds, ['host', 'bob']);
 });
 
-test('a member waiting when the guest facilitator drops is promoted, and the returning guest becomes second facilitator', (t) => {
+test('a waiting member is not promoted while the dropped guest facilitator holds the seat; the returning guest reclaims it', (t) => {
   const { h, room, roomName, connect, exit, lastKey } = guestRoom(t);
   room.facilitatorIds = [];
   h.participants.host.role = ROLES.VOTER;
   connect('g1');
   room.facilitatorIds = ['g1'];
-  normalizeFacilitators(h.rooms, h.participants, roomName);
+  normalizeFacilitators(h.rooms, h.participants, roomName, T0);
   const key = lastKey();
   exit('g1');
-  assert.deepEqual(room.facilitatorIds, ['host']);
+  assert.deepEqual(room.facilitatorIds, []);
   connect('g2', { rejoinKey: key });
-  assert.deepEqual(room.facilitatorIds, ['host', 'g2']);
+  assert.deepEqual(room.facilitatorIds, ['g2']);
   assert.equal(h.participants.g2.role, ROLES.FACILITATOR);
 });
 
