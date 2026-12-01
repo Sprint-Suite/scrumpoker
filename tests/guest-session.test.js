@@ -10,7 +10,7 @@ function loadGuestSession(win = {}) {
   }
   return win.ScrumPokerGuestSession;
 }
-const { safeStorage, load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector } = loadGuestSession();
+const { safeStorage, load, save, clear, saveHost, loadHostKey, canStore, createRetryWindow, createReconnector } = loadGuestSession();
 
 function stubStorage() {
   const data = new Map();
@@ -64,6 +64,27 @@ test("storage throwing → null, no exception", () => {
   const storage = { getItem: boom, setItem: boom, removeItem: boom };
   assert.doesNotThrow(() => saveHost(storage, { token: "t1", hostKey: KEY }));
   assert.equal(loadHostKey(storage, "t1"), null);
+});
+
+test("save and saveHost report whether the write succeeded", () => {
+  const storage = stubStorage();
+  assert.equal(save(storage, { token: "t1", name: "G" }), true);
+  assert.equal(saveHost(storage, { token: "t1", hostKey: KEY }), true);
+  const boom = () => { throw new Error("QuotaExceededError"); };
+  const full = { getItem: boom, setItem: boom, removeItem: boom };
+  assert.equal(save(full, { token: "t1", name: "G" }), false);
+  assert.equal(saveHost(full, { token: "t1", hostKey: KEY }), false);
+  assert.equal(save(null, { token: "t1", name: "G" }), false);
+  assert.equal(saveHost(null, { token: "t1", hostKey: KEY }), false);
+});
+
+test("canStore probes with a test key and leaves nothing behind", () => {
+  const storage = stubStorage();
+  assert.equal(canStore(storage), true);
+  assert.equal(storage.data.size, 0);
+  const boom = () => { throw new Error("denied"); };
+  assert.equal(canStore({ getItem: boom, setItem: boom, removeItem: boom }), false);
+  assert.equal(canStore(null), false);
 });
 
 test("the retry window expires at exactly windowMs", () => {

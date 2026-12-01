@@ -95,3 +95,122 @@ test('hostKey travels only in the login frame body, never in a URL', async ({ pa
   expect(socketUrls.length).toBeGreaterThan(0);
   for (const url of socketUrls) expect(url).not.toContain(hostKey);
 });
+
+const STORAGE_NOTICE = "Your browser blocked saving this room's host key. If you leave or refresh, you may need another facilitator to restore your Facilitator role.";
+const VERIFY_UNAVAILABLE = "Verification couldn't load. Check any content blocker for challenges.cloudflare.com, then reload.";
+
+function blockStorage(page, name) {
+  return page.addInitScript((storageName) => {
+    Object.defineProperty(window, storageName, {
+      configurable: true,
+      get() { throw new DOMException('The operation is insecure.', 'SecurityError'); },
+    });
+  }, name);
+}
+
+async function fillSplash(page) {
+  await page.goto('/');
+  await page.fill('#room-name-input', 'Sprint 42');
+  await page.fill('#host-name-input', 'Host');
+  await waitForTurnstile(page);
+}
+
+function countRoomPosts(page) {
+  const posts = [];
+  page.on('request', (req) => { if (req.method() === 'POST' && req.url().endsWith('/api/rooms')) posts.push(req); });
+  return posts;
+}
+
+async function joinByName(page) {
+  await expect(page.locator('#join-name-input')).toBeVisible();
+  await page.fill('#join-name-input', 'Host');
+  await page.click('#join-button');
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+}
+
+test('localStorage blocked: the notice shows before any room is created, Continue seats the Facilitator', async ({ page }) => {
+  await blockStorage(page, 'localStorage');
+  const posts = countRoomPosts(page);
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice-text')).toHaveText(STORAGE_NOTICE);
+  expect(posts).toHaveLength(0);
+  await page.click('#storage-continue-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+  expect(posts).toHaveLength(1);
+  await expectFacilitator(page);
+});
+
+test('sessionStorage blocked: no notice; the join page asks for a name and the hostKey seats the Facilitator', async ({ page }) => {
+  await blockStorage(page, 'sessionStorage');
+  const loginKeys = [];
+  page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => {
+    const frame = JSON.parse(payload);
+    if (frame.type === 'login') loginKeys.push(frame.payload.hostKey);
+  }));
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await joinByName(page);
+  await expectFacilitator(page);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).hostKey);
+  expect(loginKeys[0]).toBe(stored);
+});
+
+test('both storages blocked: notice, Continue, name prompt, Facilitator', async ({ page }) => {
+  await blockStorage(page, 'localStorage');
+  await blockStorage(page, 'sessionStorage');
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice-text')).toHaveText(STORAGE_NOTICE);
+  await page.click('#storage-continue-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await joinByName(page);
+  await expectFacilitator(page);
+});
+
+test('probe passes but the host-key write fails: notice after creation, Continue enters the room', async ({ page }) => {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function guarded(key, value) {
+      if (key === 'scrumPokerHost') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return setItem.call(this, key, value);
+    };
+  });
+  const posts = countRoomPosts(page);
+  await fillSplash(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice-text')).toHaveText(STORAGE_NOTICE);
+  expect(posts).toHaveLength(1);
+  expect(new URL(page.url()).pathname).toBe('/');
+  await page.click('#storage-continue-button');
+  await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+  await expectFacilitator(page);
+});
+
+async function expectVerifyUnavailable(page) {
+  await expect(page.locator('#verify-unavailable')).toBeVisible();
+  await expect(page.locator('#verify-unavailable-text')).toHaveText(VERIFY_UNAVAILABLE);
+  await expect(page.locator('#verify-reload-button')).toBeVisible();
+  await expect(page.locator('#create-room-button')).toBeDisabled();
+}
+
+test('Turnstile script blocked: verification message, Reload, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', (route) => route.abort());
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+});
+
+test('Turnstile widget error: verification message, Reload, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: "window.turnstile = { render(el, o) { setTimeout(() => o['error-callback']('110200'), 0); return 'w'; }, reset() {} };",
+  }));
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+});

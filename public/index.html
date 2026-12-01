@@ -7,7 +7,7 @@
     <meta name="description" content="Free planning poker. No sign-up. Share one link with your team.">
 
     <link rel="stylesheet" href="/css/instrument-core.css">
-    <link rel="stylesheet" href="/css/poker.css?v=4">
+    <link rel="stylesheet" href="/css/poker.css?v=5">
 </head>
 
 <body class="ins app-page" data-app="poker">
@@ -42,6 +42,14 @@
                 <div id="turnstile"></div>
                 <button id="create-room-button" class="btn btn-primary" type="submit">Create room →</button>
                 <p id="create-error" class="form-error hidden" role="alert"></p>
+                <div id="storage-notice" class="notice splash-notice hidden" role="alert">
+                    <p id="storage-notice-text">Your browser blocked saving this room's host key. If you leave or refresh, you may need another facilitator to restore your Facilitator role.</p>
+                    <button id="storage-continue-button" class="btn btn-primary" type="button">Continue</button>
+                </div>
+                <div id="verify-unavailable" class="notice splash-notice hidden" role="alert">
+                    <p id="verify-unavailable-text">Verification couldn't load. Check any content blocker for challenges.cloudflare.com, then reload.</p>
+                    <button id="verify-reload-button" class="btn" type="button">Reload</button>
+                </div>
             </form>
         </section>
     </main>
@@ -62,9 +70,9 @@
         <a href="https://sprintsuite.uk/license" data-licence-modal>License Terms</a>
     </footer>
 
-    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
-    <script src="js/guestSession.js?v=3" defer></script>
-    <script src="js/splash.js?v=1" defer></script>
+    <script src="js/guestSession.js?v=4" defer></script>
+    <script src="js/turnstileWidget.js?v=1" defer></script>
+    <script src="js/splash.js?v=2" defer></script>
     <script type="module" src="/js/licence-modal.js"></script>
 </body>
 </html>

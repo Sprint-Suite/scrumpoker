@@ -5,6 +5,10 @@
     const nameInput = document.getElementById('host-name-input');
     const button = document.getElementById('create-room-button');
     const errorEl = document.getElementById('create-error');
+    const storageNotice = document.getElementById('storage-notice');
+    const continueButton = document.getElementById('storage-continue-button');
+    const verifyNotice = document.getElementById('verify-unavailable');
+    const reloadButton = document.getElementById('verify-reload-button');
 
     const ERROR_COPY = {
         rate_limited: "You've created a lot of rooms recently. Try again later.",
@@ -14,9 +18,12 @@
         invalid_request: 'Enter a room name and your name.'
     };
     const FALLBACK_COPY = 'Something went wrong. Try again in a moment.';
+    const TICK_COPY = "Tick the box to show you're human.";
 
     let turnstileToken = null;
-    let widgetId = null;
+    let widget = null;
+    let verifyBroken = false;
+    let onContinue = null;
 
     function showError(message) {
         errorEl.textContent = message;
@@ -28,28 +35,56 @@
         errorEl.classList.add('hidden');
     }
 
-    async function renderTurnstile() {
-        if (!window.turnstile) return showError(FALLBACK_COPY);
-        const res = await fetch('/api/config');
-        const { turnstileSiteKey } = await res.json();
-        widgetId = window.turnstile.render('#turnstile', {
-            sitekey: turnstileSiteKey,
-            callback: (token) => { turnstileToken = token; },
-            'expired-callback': () => { turnstileToken = null; },
-            'error-callback': () => { turnstileToken = null; }
-        });
+    function showVerifyUnavailable() {
+        verifyBroken = true;
+        turnstileToken = null;
+        button.disabled = true;
+        verifyNotice.classList.remove('hidden');
     }
 
-    function enterRoom({ shareToken, hostKey }, name) {
-        guestSession.saveHost(guestSession.safeStorage('localStorage'), { token: shareToken, hostKey });
-        guestSession.save(guestSession.safeStorage('sessionStorage'), { token: shareToken, name });
+    function receiveToken(token) {
+        turnstileToken = token;
+        if (errorEl.textContent === TICK_COPY) hideError();
+    }
+
+    function expireToken() {
+        turnstileToken = null;
+        showError(TICK_COPY);
+    }
+
+    function tokenReady() {
+        if (verifyBroken) return false;
+        if (!turnstileToken) showError(TICK_COPY);
+        return Boolean(turnstileToken);
+    }
+
+    function showStorageNotice(next) {
+        onContinue = next;
+        storageNotice.classList.remove('hidden');
+        continueButton.focus();
+    }
+
+    function hideStorageNotice() {
+        onContinue = null;
+        storageNotice.classList.add('hidden');
+    }
+
+    function goToRoom(shareToken) {
         location.assign('/join?token=' + encodeURIComponent(shareToken));
     }
 
+    // `warned`: the notice was already accepted before the room was created.
+    function enterRoom({ shareToken, hostKey }, name, warned) {
+        const hostSaved = guestSession.saveHost(guestSession.safeStorage('localStorage'), { token: shareToken, hostKey });
+        guestSession.save(guestSession.safeStorage('sessionStorage'), { token: shareToken, name });
+        if (hostSaved || warned) return goToRoom(shareToken);
+        showStorageNotice(() => goToRoom(shareToken));
+    }
+
     function failCreate(error) {
-        button.disabled = false;
+        button.disabled = verifyBroken;
         turnstileToken = null;
-        if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId);
+        if (widget) widget.reset();
         showError(ERROR_COPY[error] || FALLBACK_COPY);
     }
 
@@ -63,23 +98,41 @@
         return { ok: res.status === 201, body };
     }
 
-    async function createRoom(event) {
-        event.preventDefault();
-        const roomName = roomInput.value.trim();
-        const name = nameInput.value.trim();
-        if (!roomName || !name) return showError(ERROR_COPY.invalid_request);
-        if (!turnstileToken) return showError("Tick the box to show you're human.");
+    async function submitRoom(roomName, name, warned = false) {
         hideError();
         button.disabled = true;
         try {
             const { ok, body } = await postRoom(roomName);
-            if (ok) return enterRoom(body, name);
+            if (ok) return enterRoom(body, name, warned);
             failCreate(body.error);
         } catch {
             failCreate(null);
         }
     }
 
+    // A blocked host-key store is announced before the room exists, so no
+    // room sits unclaimed behind the notice.
+    function createRoom(event) {
+        event.preventDefault();
+        const roomName = roomInput.value.trim();
+        const name = nameInput.value.trim();
+        if (!roomName || !name) return showError(ERROR_COPY.invalid_request);
+        if (!tokenReady()) return;
+        if (guestSession.canStore(guestSession.safeStorage('localStorage'))) return submitRoom(roomName, name);
+        hideError();
+        showStorageNotice(() => {
+            if (!tokenReady()) return;
+            hideStorageNotice();
+            submitRoom(roomName, name, true);
+        });
+    }
+
     form.addEventListener('submit', createRoom);
-    renderTurnstile().catch(() => showError(FALLBACK_COPY));
+    continueButton.addEventListener('click', () => { if (onContinue) onContinue(); });
+    reloadButton.addEventListener('click', () => location.reload());
+    window.ScrumPokerTurnstile.mount('#turnstile', {
+        onToken: receiveToken,
+        onExpired: expireToken,
+        onUnavailable: showVerifyUnavailable
+    }).then((mounted) => { widget = mounted; }).catch(() => showError(FALLBACK_COPY));
 })(window, document);

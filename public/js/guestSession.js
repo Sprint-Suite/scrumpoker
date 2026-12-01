@@ -1,6 +1,7 @@
 (function attachGuestSession(window) {
     const STORAGE_KEY = 'scrumPokerGuest';
     const HOST_KEY = 'scrumPokerHost';
+    const PROBE_KEY = 'scrumPokerProbe';
 
     // Reading the storage global itself throws when site storage is blocked.
     function safeStorage(name) {
@@ -21,10 +22,14 @@
         }
     }
 
+    // Returns false when storage is unavailable: the guest then rejoins by hand.
     function save(storage, { token, name, rejoinKey }) {
         try {
             storage.setItem(STORAGE_KEY, JSON.stringify({ token, name, rejoinKey }));
-        } catch { /* storage unavailable: the guest just rejoins by hand */ }
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     function clear(storage) {
@@ -34,10 +39,24 @@
     }
 
     // One room only: creating a new room replaces the previous host entry.
+    // Returns false when the write failed: a refresh then loses the host role.
     function saveHost(storage, { token, hostKey }) {
         try {
             storage.setItem(HOST_KEY, JSON.stringify({ token, hostKey }));
-        } catch { /* storage unavailable: a refresh loses the host role */ }
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function canStore(storage) {
+        try {
+            storage.setItem(PROBE_KEY, '1');
+            storage.removeItem(PROBE_KEY);
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     function loadHostKey(storage, token) {
@@ -104,5 +123,5 @@
         return { begin, active: () => active, schedule, stop };
     }
 
-    window.ScrumPokerGuestSession = { safeStorage, load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector };
+    window.ScrumPokerGuestSession = { safeStorage, load, save, clear, saveHost, loadHostKey, canStore, createRetryWindow, createReconnector };
 })(window);

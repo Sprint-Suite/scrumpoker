@@ -320,6 +320,8 @@
 .ins .splash-promo h2{margin:0 0 0.4rem; font-size:1.2rem;}
 .ins .splash-promo p{margin:0; display:flex; align-items:center; gap:1rem; flex-wrap:wrap; color:var(--ink);}
 .ins .splash-promo .btn-primary{display:inline-block; padding:0.5rem 0.9rem; border-radius:var(--r-md); text-decoration:none; font-weight:700;}
+.ins .splash-notice{flex-direction:column; margin-top:0.75rem;}
+.ins .splash-notice p{margin:0;}
 .ins .splash-privacy{width:min(1040px, calc(100% - 2rem)); margin:1rem auto 0; color:var(--soft); font-size:0.85rem;}
 .ins .splash-privacy a, .ins .privacy-page a{color:var(--green);}
 .ins .privacy-page{width:min(720px, calc(100% - 2rem)); margin:2rem auto 0;}
