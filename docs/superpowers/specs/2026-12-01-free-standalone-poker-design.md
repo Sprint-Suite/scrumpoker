@@ -1,6 +1,6 @@
 # Free standalone Sprintpoker — design
 
-**Status:** draft, awaiting David's approval · 2026-12-01 · agreed with ChatGPT (`docs/debates/2026-12-01-design-final-decouple-sprintpoker-from-sprint-suit.md`)
+**Status:** approved by David · 2026-12-01 · agreed with ChatGPT (`docs/debates/2026-12-01-design-final-decouple-sprintpoker-from-sprint-suit.md`)
 
 **Done means:** anyone can open sprintpoker.uk, tick a box, create a room as
 Facilitator, share a link in Teams, and run poker with no Suite account. The Hub
