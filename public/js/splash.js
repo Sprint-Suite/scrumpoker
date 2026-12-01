@@ -41,8 +41,8 @@
     }
 
     function enterRoom({ shareToken, hostKey }, name) {
-        guestSession.saveHost(localStorage, { token: shareToken, hostKey });
-        guestSession.save(sessionStorage, { token: shareToken, name });
+        guestSession.saveHost(guestSession.safeStorage('localStorage'), { token: shareToken, hostKey });
+        guestSession.save(guestSession.safeStorage('sessionStorage'), { token: shareToken, name });
         location.assign('/join?token=' + encodeURIComponent(shareToken));
     }
 

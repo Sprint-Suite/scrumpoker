@@ -2,6 +2,15 @@
     const STORAGE_KEY = 'scrumPokerGuest';
     const HOST_KEY = 'scrumPokerHost';
 
+    // Reading the storage global itself throws when site storage is blocked.
+    function safeStorage(name) {
+        try {
+            return window[name];
+        } catch {
+            return null;
+        }
+    }
+
     function load(storage, token) {
         try {
             const entry = JSON.parse(storage.getItem(STORAGE_KEY));
@@ -95,5 +104,5 @@
         return { begin, active: () => active, schedule, stop };
     }
 
-    window.ScrumPokerGuestSession = { load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector };
+    window.ScrumPokerGuestSession = { safeStorage, load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector };
 })(window);

@@ -2,7 +2,7 @@
 const path = require('path');
 const { getBuildInfo } = require('./lib/buildInfo');
 const { createHttpApp } = require('./lib/httpApp');
-const { createRoomHandler } = require('./lib/roomCreation');
+const { createRoomHandler, readPerIpPerHour } = require('./lib/roomCreation');
 const { createTurnstileVerifier, readTurnstileConfig } = require('./lib/turnstile');
 const { createWsServer } = require('./lib/wsServer');
 const { logger } = require('./lib/logger');
@@ -19,7 +19,7 @@ const verify = createTurnstileVerifier({ secret: turnstile.secret, expectedHostn
 
 const app = createHttpApp({
   publicDir,
-  createRoom: createRoomHandler({ rooms, verify }),
+  createRoom: createRoomHandler({ rooms, verify, perIpPerHour: readPerIpPerHour(process.env) }),
   turnstileSiteKey: turnstile.siteKey,
   buildInfo: getBuildInfo(__dirname),
   getRoomCount: () => rooms.size,

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const request = require('supertest');
-const { createAttemptLog, createRoomHandler } = require('../lib/roomCreation');
+const { createAttemptLog, createRoomHandler, readPerIpPerHour } = require('../lib/roomCreation');
 
 const OK = async () => ({ ok: true });
 const body = { roomName: 'Sprint 42', turnstileToken: 'tok' };
@@ -133,3 +133,14 @@ test('stale IPs swept on schedule free the cap for new ones', () => {
   t += 60 * 60 * 1000 + 1;
   assert.equal(log.tryRecord('b', 10), 'ok');
 });
+
+test('readPerIpPerHour defaults to 10 and reads a positive integer', () => {
+  assert.equal(readPerIpPerHour({}), 10);
+  assert.equal(readPerIpPerHour({ ROOM_CREATE_PER_IP_PER_HOUR: '1000' }), 1000);
+});
+
+for (const bad of ['0', '-1', '1.5', 'abc', '10x']) {
+  test(`readPerIpPerHour rejects ${bad}`, () => {
+    assert.throws(() => readPerIpPerHour({ ROOM_CREATE_PER_IP_PER_HOUR: bad }), /ROOM_CREATE_PER_IP_PER_HOUR/);
+  });
+}

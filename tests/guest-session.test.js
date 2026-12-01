@@ -4,14 +4,13 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-function loadGuestSession() {
-  const win = {};
+function loadGuestSession(win = {}) {
   for (const file of ["reconnect.js", "guestSession.js"]) {
     new Function("window", fs.readFileSync(path.join(__dirname, "../public/js", file), "utf8"))(win);
   }
   return win.ScrumPokerGuestSession;
 }
-const { load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector } = loadGuestSession();
+const { safeStorage, load, save, clear, saveHost, loadHostKey, createRetryWindow, createReconnector } = loadGuestSession();
 
 function stubStorage() {
   const data = new Map();
@@ -164,4 +163,15 @@ test("repeated begin() and schedule() do not extend the deadline", () => {
   assert.equal(calls.giveUp, 0);
   clock.advance(1);
   assert.equal(calls.giveUp, 1);
+});
+
+test("safeStorage returns the storage, or null when reading the global throws", () => {
+  const storage = stubStorage();
+  assert.equal(loadGuestSession({ localStorage: storage }).safeStorage("localStorage"), storage);
+  const win = { get localStorage() { throw new Error("SecurityError"); } };
+  const blocked = loadGuestSession(win);
+  assert.equal(blocked.safeStorage("localStorage"), null);
+  assert.equal(blocked.load(null, "t1"), null);
+  assert.doesNotThrow(() => { blocked.save(null, { token: "t1", name: "G" }); blocked.clear(null); blocked.saveHost(null, { token: "t", hostKey: KEY }); });
+  assert.equal(blocked.loadHostKey(null, "t"), null);
 });

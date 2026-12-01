@@ -113,7 +113,7 @@
     function backToJoin(message, { forgetKey = false } = {}) {
         if (forgetKey) rejoinKey = null;
         reconnector.stop();
-        guestSession.clear(sessionStorage);
+        guestSession.clear(guestSession.safeStorage('sessionStorage'));
         showJoinSection();
         showJoinError(message);
         joinButton.disabled = false;
@@ -157,7 +157,7 @@
     function wireSocket(name) {
         ws.onopen = () => {
             everOpened = true;
-            const hostKey = guestSession.loadHostKey(localStorage, token) || undefined;
+            const hostKey = guestSession.loadHostKey(guestSession.safeStorage('localStorage'), token) || undefined;
             ws.send(JSON.stringify({ type: 'login', payload: { name, rejoinKey: rejoinKey || undefined, hostKey } }));
         };
 
@@ -212,7 +212,7 @@
 
     function onRejoinKey(payload) {
         rejoinKey = payload.key;
-        guestSession.save(sessionStorage, { token, name: guestName, rejoinKey });
+        guestSession.save(guestSession.safeStorage('sessionStorage'), { token, name: guestName, rejoinKey });
     }
 
     function onReplaced() {
@@ -382,7 +382,7 @@
         openWebSocket(name);
     }
 
-    const saved = token ? guestSession.load(sessionStorage, token) : null;
+    const saved = token ? guestSession.load(guestSession.safeStorage('sessionStorage'), token) : null;
     if (saved) {
         rejoinKey = saved.rejoinKey;
         joinSection.classList.add('hidden');

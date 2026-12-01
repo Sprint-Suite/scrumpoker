@@ -21,6 +21,7 @@ module.exports = require('@playwright/test').defineConfig({
       TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
       TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
       TURNSTILE_EXPECTED_HOSTNAME: 'example.com',
+      ROOM_CREATE_PER_IP_PER_HOUR: '1000',
     },
   },
 });
