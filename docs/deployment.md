@@ -164,7 +164,7 @@ so the reverse proxy is the sole way in.
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `PORT` | no | Listen port on `127.0.0.1`. Default `3005`. The Apache `ProxyPass` target must match. |
+| `PORT` | no | Listen port on `127.0.0.1`. The code default is `3005` when unset; production sets `PORT=3000` to match the vhost. The Apache `ProxyPass` target must match. |
 | `TURNSTILE_SITE_KEY` | yes | Cloudflare Turnstile site key served to the splash page. Startup fails without it. |
 | `TURNSTILE_SECRET_KEY` | yes | Turnstile secret used for server-side verification. Startup fails without it. |
 | `TURNSTILE_EXPECTED_HOSTNAME` | no | Hostname the Turnstile token must have been issued for. Default `sprintpoker.uk`. |
@@ -188,10 +188,10 @@ before moving on.
 1. **The app is reachable only on loopback.** From the server:
 
    ```bash
-   curl -fsS -w '\n' http://127.0.0.1:3005/health
+   curl -fsS -w '\n' http://127.0.0.1:3000/health
    ```
 
-   From any other machine, `http://194.164.124.172:3005/health` must refuse the
+   From any other machine, `http://194.164.124.172:3000/health` must refuse the
    connection.
 
 2. **The vhost proxies `/` and `/ws` and appends `X-Forwarded-For`.** The live vhost
@@ -199,10 +199,10 @@ before moving on.
    is historical; the public domain is `sprintpoker.uk`. Confirm it contains:
 
    ```apache
-   ProxyPass /ws ws://127.0.0.1:3005/ws
-   ProxyPassReverse /ws ws://127.0.0.1:3005/ws
-   ProxyPass / http://127.0.0.1:3005/
-   ProxyPassReverse / http://127.0.0.1:3005/
+   ProxyPass /ws ws://127.0.0.1:3000/ws
+   ProxyPassReverse /ws ws://127.0.0.1:3000/ws
+   ProxyPass / http://127.0.0.1:3000/
+   ProxyPassReverse / http://127.0.0.1:3000/
    ```
 
    mod_proxy appends the peer address to any client-supplied `X-Forwarded-For`,

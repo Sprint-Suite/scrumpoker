@@ -46,10 +46,10 @@ Apache appends the client address to `X-Forwarded-For`, which the app trusts.
     Header always set Cross-Origin-Resource-Policy "same-origin"
     Header always set Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
 
-    ProxyPass /ws ws://127.0.0.1:3005/ws
-    ProxyPassReverse /ws ws://127.0.0.1:3005/ws
-    ProxyPass / http://127.0.0.1:3005/
-    ProxyPassReverse / http://127.0.0.1:3005/
+    ProxyPass /ws ws://127.0.0.1:3000/ws
+    ProxyPassReverse /ws ws://127.0.0.1:3000/ws
+    ProxyPass / http://127.0.0.1:3000/
+    ProxyPassReverse / http://127.0.0.1:3000/
 
     # %U logs the path without the query string, so share tokens stay out of the log.
     LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery

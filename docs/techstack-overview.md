@@ -18,7 +18,7 @@ Two small, self-contained real-time collaboration web apps for agile ceremonies:
 |---|---|---|
 | Purpose | Planning-poker estimation rooms | Start/Stop/Continue retro boards + action tracking |
 | Path | `/var/www/scrumpoker` | `/var/www/retrospective` |
-| Port | 3005 | 3001 |
+| Port | 3000 (prod; code default 3005) | 3001 |
 | Domain | `sprintpoker.uk` | (placeholder `retro.example.com`) |
 | Runtime | Node.js + Express 5 + `ws` | Node.js + Express 4 + `ws` |
 | Persistence | **None** — fully in-memory | **SQLite** (`better-sqlite3`) |
