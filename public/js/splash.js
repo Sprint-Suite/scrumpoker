@@ -130,9 +130,9 @@
     form.addEventListener('submit', createRoom);
     continueButton.addEventListener('click', () => { if (onContinue) onContinue(); });
     reloadButton.addEventListener('click', () => location.reload());
-    window.ScrumPokerTurnstile.mount('#turnstile', {
+    window.ScrumPokerTurnstile.mount('#turnstile-widget', {
         onToken: receiveToken,
         onExpired: expireToken,
         onUnavailable: showVerifyUnavailable
-    }).then((mounted) => { widget = mounted; }).catch(() => showError(FALLBACK_COPY));
+    }).then((mounted) => { widget = mounted; }).catch(showVerifyUnavailable);
 })(window, document);

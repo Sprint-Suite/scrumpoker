@@ -1,19 +1,24 @@
 // Loads Cloudflare Turnstile and renders the widget explicitly. A blocked
-// script, a script that never defines window.turnstile, and a widget error all
-// report through onUnavailable.
+// script, a hung script, a script that never defines window.turnstile, and a
+// widget error report through onUnavailable; a failed mount rejects.
 (function attachTurnstileWidget(window, document) {
     const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     const LOAD_TIMEOUT_MS = 10000;
 
+    // Checks the API, not the name: an element with id "turnstile" would also be window.turnstile.
+    function turnstileReady() {
+        return typeof window.turnstile?.render === 'function';
+    }
+
     function loadScript(onUnavailable) {
         return new Promise((resolve) => {
             const script = document.createElement('script');
-            const timer = setTimeout(() => { if (!window.turnstile) onUnavailable(); }, LOAD_TIMEOUT_MS);
+            const timer = setTimeout(() => { if (!turnstileReady()) onUnavailable(); }, LOAD_TIMEOUT_MS);
             script.src = SCRIPT_SRC;
             script.async = true;
             script.onload = () => {
                 clearTimeout(timer);
-                if (window.turnstile) resolve(window.turnstile);
+                if (turnstileReady()) resolve(window.turnstile);
                 else onUnavailable();
             };
             script.onerror = () => {
@@ -26,6 +31,7 @@
 
     async function fetchSiteKey() {
         const res = await fetch('/api/config');
+        if (!res.ok) throw new Error('config unavailable');
         const { turnstileSiteKey } = await res.json();
         return turnstileSiteKey;
     }

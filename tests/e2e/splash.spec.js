@@ -214,3 +214,28 @@ test('Turnstile widget error: verification message, Reload, Create disabled', as
   await page.goto('/');
   await expectVerifyUnavailable(page);
 });
+
+test('Turnstile script loads but never defines turnstile: verification message, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: '/* noop */',
+  }));
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+});
+
+test('Turnstile script hangs: verification message after the load timeout, Create disabled', async ({ page }) => {
+  await page.route('https://challenges.cloudflare.com/**', () => {});
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#verify-unavailable')).toBeVisible({ timeout: 15000 });
+  await expectVerifyUnavailable(page);
+});
+
+test('/api/config fails: verification message, Create disabled', async ({ page }) => {
+  await page.route('**/api/config', (route) => route.fulfill({
+    status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>',
+  }));
+  await page.goto('/');
+  await expectVerifyUnavailable(page);
+  await expect(page.locator('#create-error')).toBeHidden();
+});
