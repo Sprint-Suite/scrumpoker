@@ -181,3 +181,13 @@ test("makeSecurityHeaders accepts custom CSP with wss: delta", () => {
   assert.ok(csp.includes("wss:"), "custom CSP with wss: is passed through");
   assert.ok(csp.includes("ws:"), "custom CSP with ws: is passed through");
 });
+
+test("HTML, static and API responses carry the identical Permissions-Policy", async () => {
+  const values = new Set();
+  for (const p of ["/", "/join", "/privacy", "/js/splash.js", "/api/config", "/health", "/nope"]) {
+    const res = await request(build()).get(p);
+    values.add(res.headers["permissions-policy"]);
+  }
+  assert.equal(values.size, 1, [...values].join(" | "));
+  assert.ok([...values][0].includes("usb=()"));
+});

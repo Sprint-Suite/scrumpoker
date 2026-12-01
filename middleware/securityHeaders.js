@@ -11,6 +11,8 @@ const DEFAULT_CSP = [
   "object-src 'none'",
 ].join("; ");
 
+const PERMISSIONS_POLICY = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=()";
+
 function makeSecurityHeaders({ contentSecurityPolicy = DEFAULT_CSP } = {}) {
   return function securityHeaders(_req, res, next) {
     res.setHeader("Content-Security-Policy", contentSecurityPolicy);
@@ -18,9 +20,9 @@ function makeSecurityHeaders({ contentSecurityPolicy = DEFAULT_CSP } = {}) {
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Permissions-Policy", "accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=()");
+    res.setHeader("Permissions-Policy", PERMISSIONS_POLICY);
     next();
   };
 }
 
-module.exports = { makeSecurityHeaders, DEFAULT_CSP };
+module.exports = { makeSecurityHeaders, DEFAULT_CSP, PERMISSIONS_POLICY };
