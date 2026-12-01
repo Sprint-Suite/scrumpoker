@@ -28,9 +28,11 @@ test("GET /health carries X-Content-Type-Options: nosniff", async () => {
   assert.equal(res.headers["x-content-type-options"], "nosniff");
 });
 
-test("GET /health carries Referrer-Policy: strict-origin-when-cross-origin", async () => {
-  const res = await request(build()).get("/health");
-  assert.equal(res.headers["referrer-policy"], "strict-origin-when-cross-origin");
+test("Referrer-Policy is no-referrer on routes, the splash and static files", async () => {
+  for (const p of ["/health", "/", "/join", "/js/splash.js", "/api/config"]) {
+    const res = await request(build()).get(p);
+    assert.equal(res.headers["referrer-policy"], "no-referrer", p);
+  }
 });
 
 test("GET /health carries Strict-Transport-Security with max-age=31536000", async () => {
@@ -142,7 +144,7 @@ test("makeSecurityHeaders sets all 6 required headers via fake res", () => {
   assert.ok(headers["content-security-policy"], "CSP header set");
   assert.equal(headers["x-frame-options"], "DENY");
   assert.equal(headers["x-content-type-options"], "nosniff");
-  assert.equal(headers["referrer-policy"], "strict-origin-when-cross-origin");
+  assert.equal(headers["referrer-policy"], "no-referrer");
   assert.ok(headers["strict-transport-security"].includes("max-age=31536000"), "HSTS set");
   assert.ok(headers["permissions-policy"].includes("camera=()"), "Permissions-Policy set");
 });
