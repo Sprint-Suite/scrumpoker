@@ -36,10 +36,11 @@
         return turnstileSiteKey;
     }
 
-    async function mount(selector, { onToken, onExpired, onUnavailable }) {
+    async function mount(selector, { size = 'normal', onToken, onExpired, onUnavailable }) {
         const [turnstile, sitekey] = await Promise.all([loadScript(onUnavailable), fetchSiteKey()]);
         const widgetId = turnstile.render(selector, {
             sitekey,
+            size,
             callback: onToken,
             'expired-callback': onExpired,
             'error-callback': () => { onUnavailable(); return true; }
