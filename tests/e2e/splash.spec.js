@@ -25,8 +25,39 @@ test('create button is disabled while creating', async ({ page }) => {
   await waitForTurnstile(page);
   await page.click('#create-room-button');
   await expect(page.locator('#create-room-button')).toBeDisabled();
+  await expect(page.locator('#create-room-button')).toHaveText('Creating room...');
+  await expect(page.locator('#create-room-button')).toHaveAttribute('aria-busy', 'true');
   release();
   await expect(page.locator('#poker-room-section')).toBeVisible();
+});
+
+test('a failed create shows the error, keeps the entries and re-enables Create room', async ({ page }) => {
+  await page.route('**/api/rooms', (route) => route.fulfill({
+    status: 429, contentType: 'application/json', body: '{"error":"rate_limited"}',
+  }));
+  await page.goto('/');
+  await page.fill('#room-name-input', 'Sprint 42');
+  await page.fill('#host-name-input', 'Host');
+  await waitForTurnstile(page);
+  await page.click('#create-room-button');
+  await expect(page.locator('#create-error')).toHaveText("You've created a lot of rooms recently. Try again later.");
+  await expect(page.locator('#room-name-input')).toHaveValue('Sprint 42');
+  await expect(page.locator('#host-name-input')).toHaveValue('Host');
+  await expect(page.locator('#create-room-button')).toHaveText('Create room');
+  await expect(page.locator('#create-room-button')).toBeEnabled();
+});
+
+test('the verification widget fits the page when the viewport narrows and widens', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await waitForTurnstile(page);
+  for (const width of [320, 1024, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const box = await page.locator('#turnstile-widget').boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
 });
 
 test('host refresh keeps Facilitator', async ({ page }) => {

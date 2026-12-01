@@ -7,72 +7,116 @@
     <meta name="description" content="Free planning poker. No sign-up. Share one link with your team.">
 
     <link rel="stylesheet" href="/css/instrument-core.css">
-    <link rel="stylesheet" href="/css/poker.css?v=6">
+    <link rel="stylesheet" href="/css/poker.css?v=7">
+    <link rel="stylesheet" href="/css/landing.css?v=1">
 </head>
 
-<body class="ins app-page" data-app="poker">
+<body class="ins landing" data-app="poker">
 
-    <header class="splash-header">
-        <span class="splash-brand">◆ Sprintpoker</span>
-        <span class="splash-suite">part of Sprint Suite
-            <a class="toolbar-action" href="https://sprintsuite.uk/">Sign in</a>
-        </span>
+    <header class="lp-header">
+        <div class="lp-wrap lp-header__inner">
+            <span class="lp-brand"><span class="lp-brand__mark" aria-hidden="true">◆</span> Sprintpoker</span>
+            <div class="lp-header__right">
+                <span class="lp-header__suite">part of Sprint Suite</span>
+                <a class="lp-btn-outline" href="https://sprintsuite.uk/">Sign in</a>
+            </div>
+        </div>
     </header>
 
-    <main class="entry-shell splash-shell">
-        <section class="splash-hero" aria-labelledby="splash-title">
-            <h1 id="splash-title">Free planning poker.<br>No sign-up.</h1>
-            <ul class="splash-points">
-                <li>Share one link in Teams</li>
-                <li>Rooms vanish after 8 hrs</li>
-            </ul>
+    <main class="lp-wrap">
+        <div class="lp-hero">
+            <section class="lp-intro" aria-labelledby="splash-title">
+                <p class="lp-eyebrow">Free planning poker</p>
+                <h1 id="splash-title"><span>Better estimates.</span> <span>Shared understanding.</span></h1>
+                <p class="lp-lede">Free planning poker. No sign-up required.</p>
+                <ul class="lp-facts">
+                    <li>
+                        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>
+                        Share one link in Teams
+                    </li>
+                    <li>
+                        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+                        Rooms expire after 8 hours
+                    </li>
+                </ul>
+                <div class="lp-fan" aria-hidden="true">
+                    <span class="lp-card lp-card--1">1</span>
+                    <span class="lp-card lp-card--2">2</span>
+                    <span class="lp-card lp-card--3">3</span>
+                    <span class="lp-card lp-card--8">8</span>
+                    <span class="lp-card lp-card--13">13</span>
+                    <span class="lp-card lp-card--5">5</span>
+                </div>
+            </section>
+
+            <section class="lp-panel" aria-labelledby="create-title">
+                <h2 id="create-title">Start a room</h2>
+                <form id="create-room-form" class="lp-form" novalidate aria-describedby="create-error">
+                    <div class="lp-field">
+                        <label for="room-name-input">Room name</label>
+                        <input type="text" id="room-name-input" placeholder="Sprint 42" autocomplete="off" maxlength="200" required>
+                    </div>
+                    <div class="lp-field">
+                        <label for="host-name-input">Your name</label>
+                        <input type="text" id="host-name-input" placeholder="Your name" autocomplete="name" maxlength="80" required>
+                    </div>
+                    <div id="turnstile-widget" class="lp-turnstile"></div>
+                    <button id="create-room-button" class="lp-btn-primary" type="submit">
+                        <span class="lp-btn-label">Create room</span>
+                        <svg class="lp-icon lp-icon--arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                    </button>
+                    <p id="create-error" class="lp-error hidden" role="alert"></p>
+                    <div id="storage-notice" class="notice lp-notice hidden" role="alert">
+                        <p id="storage-notice-text">Your browser blocked saving this room's host key. If you leave or refresh, you may need another facilitator to restore your Facilitator role.</p>
+                        <button id="storage-continue-button" class="lp-btn-primary" type="button">Continue</button>
+                    </div>
+                    <div id="verify-unavailable" class="notice lp-notice hidden" role="alert">
+                        <p id="verify-unavailable-text">Verification couldn't load. Check any content blocker for challenges.cloudflare.com, then reload.</p>
+                        <button id="verify-reload-button" class="lp-btn-outline" type="button">Reload</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        <section class="lp-steps" aria-label="How it works">
+            <ol>
+                <li>
+                    <span class="lp-tile" aria-hidden="true"><svg class="lp-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+                    Create a room
+                </li>
+                <li>
+                    <span class="lp-tile" aria-hidden="true"><svg class="lp-icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg></span>
+                    Share the link
+                </li>
+                <li>
+                    <span class="lp-tile" aria-hidden="true"><svg class="lp-icon" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M16 14.1a4.5 4.5 0 0 1 4.5 4.9"/></svg></span>
+                    Estimate together
+                </li>
+            </ol>
         </section>
 
-        <section class="entry-card" aria-labelledby="create-title">
-            <h2 id="create-title">Start a room</h2>
-            <form id="create-room-form" class="entry-form" novalidate>
-                <label class="field" for="room-name-input">
-                    <span>Room name</span>
-                    <input type="text" id="room-name-input" placeholder="Sprint 42" autocomplete="off" maxlength="200" required>
-                </label>
-                <label class="field" for="host-name-input">
-                    <span>Your name</span>
-                    <input type="text" id="host-name-input" placeholder="Your name" autocomplete="name" maxlength="80" required>
-                </label>
-                <div id="turnstile-widget"></div>
-                <button id="create-room-button" class="btn btn-primary" type="submit">Create room →</button>
-                <p id="create-error" class="form-error hidden" role="alert"></p>
-                <div id="storage-notice" class="notice splash-notice hidden" role="alert">
-                    <p id="storage-notice-text">Your browser blocked saving this room's host key. If you leave or refresh, you may need another facilitator to restore your Facilitator role.</p>
-                    <button id="storage-continue-button" class="btn btn-primary" type="button">Continue</button>
-                </div>
-                <div id="verify-unavailable" class="notice splash-notice hidden" role="alert">
-                    <p id="verify-unavailable-text">Verification couldn't load. Check any content blocker for challenges.cloudflare.com, then reload.</p>
-                    <button id="verify-reload-button" class="btn" type="button">Reload</button>
-                </div>
-            </form>
+        <section class="lp-promo" aria-labelledby="promo-title">
+            <div>
+                <h2 id="promo-title">Want retros, RAID logs and sprint signals too?</h2>
+                <p>Sprint Suite: six tools, one login.</p>
+            </div>
+            <a class="lp-btn-outline" href="https://sprintsuite.uk/request">Register interest</a>
         </section>
     </main>
 
-    <section class="splash-promo" aria-labelledby="promo-title">
-        <h2 id="promo-title">Want retros, RAID logs and sprint signals too?</h2>
-        <p>Sprint Suite: six tools, one login.
-            <a class="btn btn-primary" href="https://sprintsuite.uk/request">Register interest</a>
-        </p>
-    </section>
-
-    <p class="splash-privacy">
-        This page uses Cloudflare Turnstile to check you're human.
-        <a href="/privacy">Privacy</a>
-    </p>
-
-    <footer class="app-footer">
-        <a href="https://sprintsuite.uk/license" data-licence-modal>License Terms</a>
+    <footer class="lp-wrap">
+        <div class="lp-footer">
+            <p>This page uses Cloudflare Turnstile to check you're human.</p>
+            <nav aria-label="Legal">
+                <a href="/privacy">Privacy</a>
+                <a href="https://sprintsuite.uk/license" data-licence-modal>License Terms</a>
+            </nav>
+        </div>
     </footer>
 
     <script src="js/guestSession.js?v=6" defer></script>
-    <script src="js/turnstileWidget.js?v=2" defer></script>
-    <script src="js/splash.js?v=3" defer></script>
+    <script src="js/turnstileWidget.js?v=3" defer></script>
+    <script src="js/splash.js?v=4" defer></script>
     <script type="module" src="/js/licence-modal.js"></script>
 </body>
 </html>
