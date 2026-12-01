@@ -324,10 +324,11 @@ test('a guest login ignores requested role/room, binds to ws.anonRoom, takes the
 
 test('anonymous login to a missing room errors (closed/invalid link)', (t) => {
   const harness = createHarness(t);
-  const ws = { userId: 'd', anonRoom: 'gone-room' };
+  const ws = { userId: 'd', anonRoom: 'gone-room', close: (code) => { ws.closedWith = code; } };
   handleLogin({ ws, userId: 'd', payload: { name: 'D' }, rooms: harness.rooms, participants: harness.participants, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
   assert.equal(harness.participants.d, undefined);
   assert.match(harness.clientMessages.at(-1).message.payload.message, /closed|invalid/i);
+  assert.equal(ws.closedWith, 1000);
 });
 
 test('changeRole step-down hands facilitation to an anonymous member', (t) => {
@@ -365,23 +366,26 @@ test('a guest is refused once their room is recreated under a new token', (t) =>
   h.rooms.delete(roomName);
   delete h.participants.guest;
   joinRoom(h.rooms, roomName, 'host2');
+  guestWs.close = (code) => { guestWs.closedWith = code; };
 
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
 
   assert.equal(h.participants.guest, undefined);
   assert.equal(h.rooms.get(roomName).users.has('guest'), false);
   assert.match(h.clientMessages.at(-1).message.payload.message, /closed|invalid/);
+  assert.equal(guestWs.closedWith, 1000);
 });
 
 test('a guest socket without a token is refused', (t) => {
   const h = createHarness(t);
   h.rooms.set('co1-planning', { users: new Set(), lastActive: Date.now(), votesRevealed: false, facilitatorIds: [], shareToken: undefined });
-  const guestWs = { userId: 'guest', anonRoom: 'co1-planning' };
+  const guestWs = { userId: 'guest', anonRoom: 'co1-planning', close: (code) => { guestWs.closedWith = code; } };
 
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
 
   assert.equal(h.participants.guest, undefined);
   assert.match(h.clientMessages.at(-1).message.payload.message, /closed|invalid/);
+  assert.equal(guestWs.closedWith, 1000);
 });
 
 test('a guest re-sending login with a valid token stays in the room', (t) => {
