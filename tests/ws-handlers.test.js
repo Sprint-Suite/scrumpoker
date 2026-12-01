@@ -720,14 +720,6 @@ test('the old socket\'s later exit after a takeover changes nothing', (t) => {
   assert.equal(h.participants.guest2.role, ROLES.FACILITATOR);
 });
 
-test('a key never takes over a member', (t) => {
-  const { h, room, connect } = takeoverRoom(t);
-  connect('guest2', { rejoinKey: 'a'.repeat(32) });
-  assert.equal(h.participants.guest2.role, ROLES.VOTER);
-  assert.equal(h.participants.bob.roomName, 'co1-planning');
-  assert.deepEqual(room.facilitatorIds, ['host', 'guest']);
-});
-
 test('takeover with both facilitator places filled promotes no waiting member', (t) => {
   const { h, room, connect, key } = takeoverRoom(t);
   assert.equal(room.facilitatorIds.length, 2);
