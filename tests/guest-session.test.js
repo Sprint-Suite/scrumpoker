@@ -83,15 +83,6 @@ test("saving a room again moves it to newest instead of duplicating it", () => {
   assert.equal(JSON.parse(storage.getItem("scrumPokerHost")).length, 5);
 });
 
-test("an old single-entry host record still loads and survives the next save", () => {
-  const storage = stubStorage();
-  storage.setItem("scrumPokerHost", JSON.stringify({ token: "old", hostKey: KEY }));
-  assert.equal(loadHostKey(storage, "old"), KEY);
-  saveHost(storage, { token: "new", hostKey: "b".repeat(32) });
-  assert.equal(loadHostKey(storage, "old"), KEY);
-  assert.equal(loadHostKey(storage, "new"), "b".repeat(32));
-});
-
 test("a corrupt host record is ignored and replaced on the next save", () => {
   const storage = stubStorage();
   storage.setItem("scrumPokerHost", "{not json");

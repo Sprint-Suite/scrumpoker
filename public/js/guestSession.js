@@ -43,11 +43,11 @@
         return Boolean(entry) && typeof entry.token === 'string' && typeof entry.hostKey === 'string' && entry.hostKey !== '';
     }
 
-    // Oldest first. An older release stored a single {token, hostKey} object.
+    // Oldest first.
     function readHosts(storage) {
         try {
             const stored = JSON.parse(storage.getItem(HOST_KEY));
-            return (Array.isArray(stored) ? stored : [stored]).filter(isHostEntry);
+            return Array.isArray(stored) ? stored.filter(isHostEntry) : [];
         } catch {
             return [];
         }

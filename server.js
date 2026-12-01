@@ -11,7 +11,7 @@ const { makeErrorHandler } = require('./middleware/errorHandler');
 
 const rooms = new Map();
 
-const PORT = process.env.PORT || 3005;
+const PORT = process.env.PORT || 3000;
 const publicDir = path.join(__dirname, 'public');
 
 const turnstile = readTurnstileConfig(process.env);
