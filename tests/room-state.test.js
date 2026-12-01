@@ -2,7 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  DEFAULT_ROOM_EXPIRY_MS,
+  ROOM_IDLE_MS,
+  ROOM_MAX_LIFETIME_MS,
+  ROOM_UNCLAIMED_MS,
+  addRoom,
+  createRoom,
+  isRoomExpired,
   normalizeFacilitators,
   expireRooms,
   getRoomParticipants,
@@ -38,7 +43,7 @@ test('joinRoom creates and updates room membership', () => {
   assert.deepEqual(updatedRoom.facilitatorIds, []);
 });
 
-test('leaveRoom updates activity and removes empty rooms', () => {
+test('leaveRoom updates activity and keeps the room when it empties', () => {
   const rooms = new Map();
   joinRoom(rooms, 'alpha', 'alice', 100);
   joinRoom(rooms, 'alpha', 'bob', 100);
@@ -46,64 +51,71 @@ test('leaveRoom updates activity and removes empty rooms', () => {
   const roomAfterAliceLeaves = leaveRoom(rooms, 'alpha', 'alice', 200);
   assert.deepEqual([...roomAfterAliceLeaves.users], ['bob']);
   assert.equal(roomAfterAliceLeaves.lastActive, 200);
-  assert.equal(rooms.has('alpha'), true);
 
   const roomAfterBobLeaves = leaveRoom(rooms, 'alpha', 'bob', 300);
-  assert.equal(roomAfterBobLeaves, null);
-  assert.equal(rooms.has('alpha'), false);
+  assert.equal(roomAfterBobLeaves.users.size, 0);
+  assert.equal(rooms.has('alpha'), true);
 });
 
-test('expireRooms deletes rooms idle beyond the expiry window', () => {
+test('addRoom creates a room with 32-hex key, shareToken and hostKey, unclaimed', () => {
   const rooms = new Map();
-  joinRoom(rooms, 'stale', 'alice', 100);
-  joinRoom(rooms, 'active', 'bob', 200);
+  const { roomKey, room } = addRoom(rooms, 'Sprint 12', 500);
 
-  const expired = expireRooms(rooms, 100 + DEFAULT_ROOM_EXPIRY_MS + 1);
+  const values = [roomKey, room.shareToken, room.hostKey];
+  for (const value of values) assert.match(value, /^[0-9a-f]{32}$/);
+  assert.equal(new Set(values).size, 3);
+  assert.equal(room.claimed, false);
+  assert.equal(room.hostGuestKey, null);
+  assert.equal(room.displayName, 'Sprint 12');
+  assert.equal(room.createdAt, 500);
+  assert.equal(rooms.get(roomKey), room);
+});
+
+test('isRoomExpired applies the unclaimed, lifetime and idle deadlines', () => {
+  const unclaimed = createRoom(1000);
+  assert.equal(isRoomExpired(unclaimed, 1000 + ROOM_UNCLAIMED_MS), false);
+  assert.equal(isRoomExpired(unclaimed, 1000 + ROOM_UNCLAIMED_MS + 1), true);
+
+  const claimed = createRoom(1000);
+  claimed.claimed = true;
+  claimed.lastActive = 1000 + ROOM_UNCLAIMED_MS + 1;
+  assert.equal(isRoomExpired(claimed, 1000 + ROOM_UNCLAIMED_MS + 1), false);
+
+  claimed.lastActive = 1000 + ROOM_MAX_LIFETIME_MS + 1;
+  assert.equal(isRoomExpired(claimed, 1000 + ROOM_MAX_LIFETIME_MS), false);
+  assert.equal(isRoomExpired(claimed, 1000 + ROOM_MAX_LIFETIME_MS + 1), true);
+
+  claimed.lastActive = 5000;
+  assert.equal(isRoomExpired(claimed, 5000 + ROOM_IDLE_MS), false);
+  assert.equal(isRoomExpired(claimed, 5000 + ROOM_IDLE_MS + 1), true);
+});
+
+test('expireRooms removes only expired rooms and returns their keys', () => {
+  const rooms = new Map();
+  const stale = createRoom(0);
+  const fresh = createRoom(0);
+  fresh.claimed = true;
+  fresh.lastActive = ROOM_UNCLAIMED_MS;
+  rooms.set('stale', stale);
+  rooms.set('fresh', fresh);
+
+  const expired = expireRooms(rooms, ROOM_UNCLAIMED_MS + 1);
 
   assert.deepEqual(expired, ['stale']);
   assert.equal(rooms.has('stale'), false);
-  assert.equal(rooms.has('active'), true);
+  assert.equal(rooms.has('fresh'), true);
 });
 
-test('touchRoom refreshes activity and keeps a busy room alive', () => {
+test('touchRoom refreshes activity and keeps a claimed room alive', () => {
   const rooms = new Map();
-  joinRoom(rooms, 'active', 'alice', 100);
+  const room = joinRoom(rooms, 'active', 'alice', 100);
+  room.claimed = true;
 
-  const touched = touchRoom(rooms, 'active', 100 + DEFAULT_ROOM_EXPIRY_MS);
-  assert.equal(touched.lastActive, 100 + DEFAULT_ROOM_EXPIRY_MS);
-
-  const expired = expireRooms(rooms, 100 + DEFAULT_ROOM_EXPIRY_MS + 1);
-  assert.deepEqual(expired, []);
-  assert.equal(rooms.has('active'), true);
+  const touched = touchRoom(rooms, 'active', 100 + ROOM_IDLE_MS);
+  assert.equal(touched.lastActive, 100 + ROOM_IDLE_MS);
+  assert.deepEqual(expireRooms(rooms, 100 + ROOM_IDLE_MS + 1), []);
 
   assert.equal(touchRoom(rooms, 'missing'), null);
-});
-
-test('expireRooms drops participants of expired rooms', () => {
-  const rooms = new Map();
-  joinRoom(rooms, 'stale', 'alice', 100);
-  joinRoom(rooms, 'active', 'bob', 100 + DEFAULT_ROOM_EXPIRY_MS);
-
-  const participants = {
-    alice: participant('alice', 'stale'),
-    bob: participant('bob', 'active')
-  };
-
-  const expired = expireRooms(rooms, 100 + DEFAULT_ROOM_EXPIRY_MS + 1, DEFAULT_ROOM_EXPIRY_MS, participants);
-
-  assert.deepEqual(expired, ['stale']);
-  assert.equal(participants.alice, undefined);
-  assert.deepEqual(Object.keys(participants), ['bob']);
-});
-
-test('expireRooms leaves rooms inside the expiry window', () => {
-  const rooms = new Map();
-  joinRoom(rooms, 'active', 'alice', 100);
-
-  const expired = expireRooms(rooms, 100 + DEFAULT_ROOM_EXPIRY_MS);
-
-  assert.deepEqual(expired, []);
-  assert.equal(rooms.has('active'), true);
 });
 
 test('getRoomParticipants filters by room and strips sockets', () => {
@@ -225,7 +237,7 @@ test('getRoomParticipants does not leak the internal authed flag', () => {
   assert.equal(out[0].name, 'U');
 });
 
-test('normalizeFacilitators skips anonymous participants', () => {
+test('normalizeFacilitators treats anonymous participants as eligible', () => {
   const rooms = new Map();
   joinRoom(rooms, 'co1-r', 'anon1');
   joinRoom(rooms, 'co1-r', 'auth1');
@@ -233,13 +245,8 @@ test('normalizeFacilitators skips anonymous participants', () => {
     anon1: { id: 'anon1', role: 'Voter', roomName: 'co1-r', authed: false },
     auth1: { id: 'auth1', role: 'Voter', roomName: 'co1-r', authed: true },
   };
-  assert.deepEqual(normalizeFacilitators(rooms, participants, 'co1-r'), ['auth1']);
-
-  const rooms2 = new Map();
-  joinRoom(rooms2, 'co1-x', 'anonA');
-  const p2 = { anonA: { id: 'anonA', role: 'Voter', roomName: 'co1-x', authed: false } };
-  assert.deepEqual(normalizeFacilitators(rooms2, p2, 'co1-x'), []);
-  assert.equal(p2.anonA.role, 'Voter');
+  assert.deepEqual(normalizeFacilitators(rooms, participants, 'co1-r'), ['anon1']);
+  assert.equal(participants.anon1.role, 'Facilitator');
 });
 
 test('normalizeFacilitators keeps a co-facilitator when one leaves', () => {
@@ -285,7 +292,7 @@ test('normalizeFacilitators drops missing, cross-room and duplicate ids and caps
   assert.equal(participants.bob.role, 'Voter');
 });
 
-test('normalizeFacilitators keeps a guest facilitator alone in a guest-only room', () => {
+test('normalizeFacilitators hands a leaving guest facilitator seat to the next guest', () => {
   const rooms = new Map();
   const room = joinRoom(rooms, 'alpha', 'g1', 100);
   joinRoom(rooms, 'alpha', 'g2', 100);
@@ -300,8 +307,8 @@ test('normalizeFacilitators keeps a guest facilitator alone in a guest-only room
   leaveRoom(rooms, 'alpha', 'g1', 200);
   reassignFacilitatorIfLeaving(rooms, participants, 'alpha', 'g1');
 
-  assert.deepEqual(room.facilitatorIds, []);
-  assert.equal(participants.g2.role, 'Voter');
+  assert.deepEqual(room.facilitatorIds, ['g2']);
+  assert.equal(participants.g2.role, 'Facilitator');
 });
 
 test('normalizeFacilitators demotes a Facilitator role that is not on the list', () => {
@@ -334,3 +341,30 @@ test('normalizeFacilitators demotes a stale participant of this room who is no l
   assert.equal(participants.stale.role, 'Voter');
 });
 
+
+test('normalizeFacilitators promotes the longest-present guest when no facilitator and no hold', () => {
+  const rooms = new Map();
+  joinRoom(rooms, 'alpha', 'a', 100);
+  joinRoom(rooms, 'alpha', 'b', 100);
+  const participants = {
+    a: participant('a', 'alpha', { authed: false }),
+    b: participant('b', 'alpha', { authed: false })
+  };
+
+  normalizeFacilitators(rooms, participants, 'alpha', 1000);
+
+  assert.deepEqual(rooms.get('alpha').facilitatorIds, ['a']);
+});
+
+test('normalizeFacilitators does not promote while a facilitator hold is unexpired', () => {
+  const rooms = new Map();
+  const room = joinRoom(rooms, 'alpha', 'a', 100);
+  room.holds.set('k', 2000);
+  const participants = { a: participant('a', 'alpha', { authed: false }) };
+
+  normalizeFacilitators(rooms, participants, 'alpha', 1000);
+  assert.deepEqual(room.facilitatorIds, []);
+
+  normalizeFacilitators(rooms, participants, 'alpha', 2000);
+  assert.deepEqual(room.facilitatorIds, ['a']);
+});

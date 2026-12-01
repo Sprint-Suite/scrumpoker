@@ -7,7 +7,7 @@ const {
   sweepHeartbeat,
   trackSocket
 } = require('../lib/heartbeat');
-const { DEFAULT_ROOM_EXPIRY_MS, expireRooms, joinRoom } = require('../lib/roomState');
+const { ROOM_IDLE_MS, expireRooms, joinRoom } = require('../lib/roomState');
 
 const OPEN = 1;
 const CLOSED = 3;
@@ -71,16 +71,16 @@ test('sweepHeartbeat terminates a socket that missed the previous pong', () => {
 
 test('a room with a connected participant survives past the expiry window', () => {
   const rooms = new Map();
-  joinRoom(rooms, 'alpha', 'alice', 0);
+  joinRoom(rooms, 'alpha', 'alice', 0).claimed = true;
   const ws = fakeSocket();
   trackSocket(ws);
   const participants = { alice: participant(ws, 'alpha') };
 
   // Nobody votes for the whole window — only the heartbeat keeps the room alive.
-  for (let now = HEARTBEAT_INTERVAL_MS; now <= DEFAULT_ROOM_EXPIRY_MS * 2; now += HEARTBEAT_INTERVAL_MS) {
+  for (let now = HEARTBEAT_INTERVAL_MS; now <= ROOM_IDLE_MS * 2; now += HEARTBEAT_INTERVAL_MS) {
     sweepHeartbeat({ sockets: [ws], participants, rooms, now });
     ws.listeners.pong();
-    assert.deepEqual(expireRooms(rooms, now, DEFAULT_ROOM_EXPIRY_MS, participants), []);
+    assert.deepEqual(expireRooms(rooms, now), []);
   }
 
   assert.equal(rooms.has('alpha'), true);
@@ -106,14 +106,14 @@ test('sweepHeartbeat reports which rooms it kept alive', () => {
 
 test('an abandoned room still expires once its sockets are closed', () => {
   const rooms = new Map();
-  joinRoom(rooms, 'ghost', 'alice', 0);
+  joinRoom(rooms, 'ghost', 'alice', 0).claimed = true;
   const ws = fakeSocket(CLOSED);
   const participants = { alice: participant(ws, 'ghost') };
 
   const result = sweepHeartbeat({ sockets: [ws], participants, rooms, now: 1000 });
   assert.deepEqual(result.keptAlive, [], 'a closed socket does not keep a room alive');
 
-  const expired = expireRooms(rooms, DEFAULT_ROOM_EXPIRY_MS + 1, DEFAULT_ROOM_EXPIRY_MS, participants);
+  const expired = expireRooms(rooms, ROOM_IDLE_MS + 1);
   assert.deepEqual(expired, ['ghost']);
   assert.equal(rooms.has('ghost'), false);
 });

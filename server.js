@@ -2,7 +2,6 @@
 const path = require('path');
 const { createAuthClient } = require('@suite/auth-client');
 const {
-  DEFAULT_ROOM_EXPIRY_MS,
   expireRooms
 } = require('./lib/roomState');
 const { getBuildInfo } = require('./lib/buildInfo');
@@ -48,5 +47,5 @@ server.on('request', (_req, res) => {
 const { participants } = createWsServer({ server, rooms, auth });
 
 setInterval(() => {
-  expireRooms(rooms, Date.now(), DEFAULT_ROOM_EXPIRY_MS, participants);
+  expireRooms(rooms, Date.now());
 }, 60 * 1000);

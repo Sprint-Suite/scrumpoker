@@ -397,15 +397,15 @@ test('authed login is company-scoped and ignores teamId', (t) => {
   assert.equal(harness.participants.alice.role, ROLES.FACILITATOR);
 });
 
-test('anonymous login forces Voter, ignores requested role/room, binds to ws.anonRoom', (t) => {
+test('anonymous login ignores requested role/room, binds to ws.anonRoom, takes the empty facilitator seat', (t) => {
   const harness = createHarness(t);
   harness.rooms.set('co1-planning', { users: new Set(), lastActive: Date.now(), votesRevealed: false, facilitatorIds: [], guestKeys: new Map(), holds: new Map(), shareToken: 'tok', displayName: 'planning' });
   const ws = { userId: 'bob', authed: false, anonRoom: 'co1-planning', anonToken: 'tok' };
   handleLogin({ ws, userId: 'bob', payload: { name: 'Bob', role: ROLES.FACILITATOR, room: 'evil-room' }, rooms: harness.rooms, participants: harness.participants, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
   assert.equal(harness.participants.bob.roomName, 'co1-planning');
-  assert.equal(harness.participants.bob.role, ROLES.VOTER);
+  assert.equal(harness.participants.bob.role, ROLES.FACILITATOR);
   assert.equal(harness.participants.bob.authed, false);
-  assert.ok(!harness.rooms.get('co1-planning').facilitatorIds.includes('bob'));
+  assert.deepEqual(harness.rooms.get('co1-planning').facilitatorIds, ['bob']);
   assert.equal(harness.rooms.get('co1-planning').displayName, 'planning');
 });
 
@@ -425,15 +425,14 @@ test('anonymous login to a missing room errors (closed/invalid link)', (t) => {
   assert.match(harness.clientMessages.at(-1).message.payload.message, /closed|invalid/i);
 });
 
-test('changeRole step-down will not hand facilitation to an anonymous member', (t) => {
+test('changeRole step-down hands facilitation to an anonymous member', (t) => {
   const harness = createHarness(t);
   harness.rooms.set('co1-r', { users: new Set(['fac', 'anon']), lastActive: Date.now(), votesRevealed: false, facilitatorIds: ['fac'], shareToken: 'tok' });
   harness.participants.fac = { id: 'fac', ws: { userId: 'fac' }, name: 'Fac', role: ROLES.FACILITATOR, vote: null, roomName: 'co1-r', authed: true };
   harness.participants.anon = { id: 'anon', ws: { userId: 'anon' }, name: 'Anon', role: ROLES.VOTER, vote: null, roomName: 'co1-r', authed: false };
   handleChangeRole({ ws: harness.participants.fac.ws, currentUser: harness.participants.fac, payload: { targetUserId: 'fac', newRole: ROLES.VOTER }, participants: harness.participants, rooms: harness.rooms, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
-  assert.equal(harness.participants.anon.role, ROLES.VOTER);
-  assert.deepEqual(harness.rooms.get('co1-r').facilitatorIds, ['fac']);
-  assert.match(harness.clientMessages.at(-1).message.payload.message, /assign another facilitator/i);
+  assert.equal(harness.participants.anon.role, ROLES.FACILITATOR);
+  assert.deepEqual(harness.rooms.get('co1-r').facilitatorIds, ['anon']);
 });
 
 test('handleLogin for a second room leaves the first room and hands facilitation on', (t) => {
@@ -463,7 +462,7 @@ test('a rejected second login leaves the user where they were', (t) => {
   assert.equal(h.rooms.has('co1-retro'), false);
 });
 
-test('a guest alone in their room who logs in again is told it closed, not given a new room', (t) => {
+test('a guest alone in their room who logs in again rejoins the room, which is kept', (t) => {
   const h = createHarness(t);
   const roomName = 'co1-planning';
   joinRoom(h.rooms, roomName, 'host');
@@ -473,9 +472,9 @@ test('a guest alone in their room who logs in again is told it closed, not given
 
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
 
-  assert.equal(h.rooms.has(roomName), false);
-  assert.equal(h.participants.guest, undefined);
-  assert.match(h.clientMessages.at(-1).message.payload.message, /closed/);
+  assert.equal(h.rooms.has(roomName), true);
+  assert.equal(h.participants.guest.roomName, roomName);
+  assert.equal(h.rooms.get(roomName).users.has('guest'), true);
 });
 
 test('a guest is refused once their room is recreated under a new token', (t) => {
@@ -660,7 +659,7 @@ test('a guest facilitator can reveal, reset, start the next round, change roles 
   assert.equal(h.rooms.has(roomName), false);
 });
 
-test('the last member facilitator leaving a guest-only room promotes no one', (t) => {
+test('the last member facilitator leaving a guest-only room promotes the longest-present guest', (t) => {
   const h = createHarness(t);
   const roomName = 'co1-planning';
   ['alice', 'g1', 'g2'].forEach((id) => joinRoom(h.rooms, roomName, id, 100));
@@ -671,8 +670,8 @@ test('the last member facilitator leaving a guest-only room promotes no one', (t
 
   handleParticipantExit({ userId: 'alice', participants: h.participants, rooms: h.rooms, sendRoomState: h.sendRoomState });
 
-  assert.deepEqual(h.rooms.get(roomName).facilitatorIds, []);
-  assert.equal(h.participants.g1.role, ROLES.VOTER);
+  assert.deepEqual(h.rooms.get(roomName).facilitatorIds, ['g1']);
+  assert.equal(h.participants.g1.role, ROLES.FACILITATOR);
   assert.equal(h.participants.g2.role, ROLES.VOTER);
 });
 
