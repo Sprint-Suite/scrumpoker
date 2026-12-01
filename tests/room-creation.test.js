@@ -200,3 +200,20 @@ for (const bad of ['0', '-1', '1.5', 'abc', '10x', '10001']) {
     assert.throws(() => readPerIpPerHour({ ROOM_CREATE_PER_IP_PER_HOUR: bad }), /ROOM_CREATE_PER_IP_PER_HOUR/);
   });
 }
+
+test('the overflow warning fires once per highest window, even when the clock steps back', async () => {
+  const BUCKET_MS = 30 * 60 * 1000;
+  let t = 1000 * BUCKET_MS + 10 * 1000;
+  const { app, seen } = counting({ now: () => t, maxRooms: 1000 });
+  await post(app, '8.8.8.1');
+  await post(app, '8.8.8.2');
+  assert.equal(seen.warnings.length, 1);
+  t -= 63 * 1000;
+  await post(app, '8.8.8.3');
+  t += 63 * 1000;
+  await post(app, '8.8.8.4');
+  assert.equal(seen.warnings.length, 1, 'a backward step and return do not re-warn');
+  t += BUCKET_MS;
+  await post(app, '8.8.8.5');
+  assert.equal(seen.warnings.length, 2, 'a new, later window warns again');
+});
