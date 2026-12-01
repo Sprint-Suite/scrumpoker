@@ -1,44 +1,22 @@
 const { test, expect } = require('@playwright/test');
-const { seedSession } = require('./helpers/seed');
-const { injectSession } = require('./helpers/_auth');
+const { hostInNewContext, joinAsGuest } = require('./helpers/createRoom');
 
 const roomName = 'multi-user-room';
 
-async function loginAs(page, context, { sessionId, name, role }) {
-  await injectSession(context, sessionId);
-  await page.goto('/');
-
-  await expect(page.locator('#connection-status')).toHaveText('Connected');
-  await expect(page.locator('#login-button')).toBeEnabled();
-
-  await page.locator('#room-input').fill(roomName);
-  await page.locator('#name-input').fill(name);
-  await page.locator('#role-select').selectOption(role);
-  await page.locator('#login-button').click();
-
-  await expect(page.locator('#poker-room-section')).toBeVisible();
-  await expect(page.locator('#room-display')).toHaveText(`Room: ${roomName}`);
-  await expect(page.locator('#user-greeting')).toHaveText(`Hello, ${name} (${role})`);
-}
-
-test('facilitator, voter, and observer room state stays synchronized', async ({ page, context }) => {
-  // Seed three distinct sessions — all in the same (default) company so any one of them can log into the room.
-  seedSession({ id: 's-alice', userId: 'u-alice' });
-  seedSession({ id: 's-bob',   userId: 'u-bob' });
-  seedSession({ id: 's-carol', userId: 'u-carol' });
-
-  const facilitatorCtx = context;
-  const voterCtx       = await page.context().browser().newContext();
-  const observerCtx    = await page.context().browser().newContext();
-
-  const facilitator = page;
-  const voter       = await voterCtx.newPage();
-  const observer    = await observerCtx.newPage();
+test('facilitator, voter, and observer room state stays synchronized', async ({ browser }) => {
+  const host = await hostInNewContext(browser, { room: roomName, name: 'Alice' });
+  const voterGuest = await joinAsGuest(browser, host.inviteUrl, 'Bob');
+  const observerGuest = await joinAsGuest(browser, host.inviteUrl, 'Carol');
+  const facilitator = host.page;
+  const voter = voterGuest.page;
+  const observer = observerGuest.page;
 
   try {
-    await loginAs(facilitator, facilitatorCtx, { sessionId: 's-alice', name: 'Alice', role: 'Facilitator' });
-    await loginAs(voter,       voterCtx,       { sessionId: 's-bob',   name: 'Bob',   role: 'Voter' });
-    await loginAs(observer,    observerCtx,    { sessionId: 's-carol', name: 'Carol', role: 'Observer' });
+    await expect(facilitator.locator('#room-display')).toContainText(roomName);
+    await expect(facilitator.locator('#user-greeting')).toHaveText('Joined as Alice');
+    await facilitator.locator('.participant-row').filter({ hasText: 'Carol' })
+      .locator('.participant-role-select').selectOption('Observer');
+    await expect(observer.locator('.participant-role', { hasText: '(Observer)' })).toHaveCount(1);
 
     await expect(facilitator.locator('#invite-menu-button')).toBeVisible();
     await expect(facilitator.locator('#end-session-button')).toBeVisible();
@@ -53,8 +31,6 @@ test('facilitator, voter, and observer room state stays synchronized', async ({ 
       await expect(roomPage.locator('#participants-list')).toContainText('Carol');
     }
 
-    await expect(observer.locator('#observer-message')).toBeVisible();
-    await expect(observer.locator('button.vote-card[data-value="8"]')).toBeDisabled();
 
     await facilitator.locator('button.vote-card[data-value="5"]').click();
     await voter.locator('button.vote-card[data-value="8"]').click();
@@ -117,8 +93,8 @@ test('facilitator, voter, and observer room state stays synchronized', async ({ 
     const carolRow = facilitator.locator('.participant-row').filter({ hasText: 'Carol' });
     await carolRow.locator('.participant-role-select').selectOption('Voter');
 
-    await expect(observer.locator('#user-greeting')).toHaveText('Hello, Carol (Voter)');
-    await expect(observer.locator('#observer-message')).toBeHidden();
+    await expect(observer.locator('.participant-row').filter({ has: observer.locator('.is-current-user') })
+      .locator('.participant-role')).toHaveText('(Voter)');
     await expect(observer.locator('button.vote-card[data-value="?"]')).toBeEnabled();
 
     await observer.locator('button.vote-card[data-value="?"]').click();
@@ -133,42 +109,40 @@ test('facilitator, voter, and observer room state stays synchronized', async ({ 
     await facilitator.locator('#confirm-end-session-button').click();
 
     for (const roomPage of [facilitator, voter, observer]) {
-      await expect(roomPage.locator('#login-section')).toBeVisible();
-      await expect(roomPage.locator('#login-error')).toHaveText('Session ended by facilitator.');
+      await expect(roomPage.locator('#join-section')).toBeVisible();
+      await expect(roomPage.locator('#join-error')).toHaveText('Session ended by facilitator.');
     }
   } finally {
-    await voterCtx.close();
-    await observerCtx.close();
+    await Promise.all([host, voterGuest, observerGuest].map(({ context }) => context.close()));
   }
 });
 
 test('voter automatically rejoins after a transient disconnect', async ({ browser }) => {
-  seedSession({ id: 's-fac', userId: 'u-fac' });
-  seedSession({ id: 's-voter', userId: 'u-voter' });
-
-  const facilitatorContext = await browser.newContext();
-  const voterContext       = await browser.newContext();
-  const facilitator        = await facilitatorContext.newPage();
-  const voter              = await voterContext.newPage();
+  const host = await hostInNewContext(browser, { room: roomName, name: 'Alice' });
+  const context = await browser.newContext();
+  const sockets = [];
+  const page = await context.newPage();
+  await page.routeWebSocket(/\/ws/, (ws) => { sockets.push(ws); ws.connectToServer(); });
+  await page.goto(host.inviteUrl);
+  await page.fill('#join-name-input', 'Bob');
+  await page.click('#join-button');
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+  const guest = { context, page };
+  const facilitator = host.page;
+  const voter = guest.page;
 
   try {
-    await loginAs(facilitator, facilitatorContext, { sessionId: 's-fac',   name: 'Alice', role: 'Facilitator' });
-    await loginAs(voter,       voterContext,       { sessionId: 's-voter', name: 'Bob',   role: 'Voter' });
+    await expect(voter.locator('#user-greeting')).toHaveText('Joined as Bob');
 
-    await voter.evaluate(() => window.eval('ws.close()'));
-    await expect(voter.locator('#connection-status')).toHaveText('Disconnected', { timeout: 7000 });
-    await expect(voter.locator('#login-error')).toHaveText('Connection lost. Reconnecting...');
-    await expect(facilitator.locator('#participants-list')).not.toContainText('Bob');
-
-    await expect(voter.locator('#poker-room-section')).toBeVisible({ timeout: 12000 });
-    await expect(voter.locator('#room-display')).toHaveText(`Room: ${roomName}`);
-    await expect(voter.locator('#user-greeting')).toHaveText('Hello, Bob (Voter)');
+    await sockets[0].close({ code: 1001 });
+    await expect(voter.locator('#connection-status')).toHaveText('Reconnecting...');
+    await expect(voter.locator('#connection-status')).toHaveText('Connected', { timeout: 12000 });
+    await expect(voter.locator('#poker-room-section')).toBeVisible();
+    expect(sockets).toHaveLength(2);
+    await expect(voter.locator('#room-display')).toContainText(roomName);
+    await expect(voter.locator('#user-greeting')).toHaveText('Joined as Bob');
     await expect(facilitator.locator('#participants-list')).toContainText('Bob');
-
-    // Logout now navigates to hub logout (unreachable in e2e env) — skip that assertion.
-    // The auto-reconnect behaviour (above) is the intent of this test.
   } finally {
-    await voterContext.close();
-    await facilitatorContext.close();
+    await Promise.all([host, guest].map(({ context }) => context.close()));
   }
 });

@@ -18,4 +18,23 @@ async function createRoom(page, { room = 'Sprint 42', name = 'Host' } = {}) {
   return { shareToken, inviteUrl };
 }
 
-module.exports = { createRoom, waitForTurnstile };
+// Opens the invite link in a fresh browser context and joins as a guest.
+async function joinAsGuest(browser, inviteUrl, name) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(inviteUrl);
+  await page.fill('#join-name-input', name);
+  await page.click('#join-button');
+  await expect(page.locator('#poker-room-section')).toBeVisible();
+  return { context, page };
+}
+
+// Creates a room as host in a fresh browser context.
+async function hostInNewContext(browser, options) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const room = await createRoom(page, options);
+  return { context, page, ...room };
+}
+
+module.exports = { createRoom, waitForTurnstile, joinAsGuest, hostInNewContext };

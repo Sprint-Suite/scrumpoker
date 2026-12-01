@@ -73,10 +73,25 @@ test('invite link from Share joins a second browser as Voter', async ({ page, co
   }
 });
 
-test('hostKey never appears in the URL', async ({ page }) => {
+test('hostKey travels only in the login frame body, never in a URL', async ({ page }) => {
+  const socketUrls = [];
+  const loginFrames = [];
+  page.on('websocket', (ws) => {
+    socketUrls.push(ws.url());
+    ws.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(payload);
+      if (frame.type === 'login') loginFrames.push(frame);
+    });
+  });
+
   await createRoom(page);
   const hostKey = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).hostKey);
   expect(hostKey).toMatch(/^[0-9a-f]{32}$/);
   expect(page.url()).not.toContain(hostKey);
   expect(page.url()).toMatch(/\/join\?token=[0-9a-f]{32}$/);
+
+  await expect.poll(() => loginFrames.length).toBeGreaterThan(0);
+  expect(loginFrames[0].payload.hostKey).toBe(hostKey);
+  expect(socketUrls.length).toBeGreaterThan(0);
+  for (const url of socketUrls) expect(url).not.toContain(hostKey);
 });

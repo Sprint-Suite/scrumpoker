@@ -1,39 +1,12 @@
 const { test, expect } = require('@playwright/test');
-const { seedSession } = require('./helpers/seed');
-const { injectSession } = require('./helpers/_auth');
-
-async function openRoomAsMember(browser, sessionId, roomName) {
-  const context = await browser.newContext();
-  await injectSession(context, sessionId);
-  const page = await context.newPage();
-  await page.goto('/');
-  await expect(page.locator('#login-button')).toBeEnabled();
-  await page.fill('#room-input', roomName);
-  await page.fill('#name-input', 'Alice');
-  await page.selectOption('#role-select', 'Facilitator');
-  await page.click('#login-button');
-  await expect(page.locator('#poker-room-section')).toBeVisible();
-  const token = await page.locator('#poker-room-section').getAttribute('data-share-token');
-  return { context, page, token };
-}
-
-async function joinAsGuest(browser, token) {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await page.goto(`/join?token=${token}`);
-  await page.fill('#join-name-input', 'Guest');
-  await page.click('#join-button');
-  await expect(page.locator('#poker-room-section')).toBeVisible();
-  return { context, page };
-}
+const { hostInNewContext, joinAsGuest } = require('./helpers/createRoom');
 
 const guestRoleSelect = (member) =>
   member.page.locator('.participant-row').filter({ hasText: 'Guest' }).locator('.participant-role-select');
 
 test('a guest granted Facilitator runs the room after the facilitator leaves', async ({ browser }) => {
-  seedSession({ id: 's-gcf-alice', userId: 'u-gcf-alice' });
-  const member = await openRoomAsMember(browser, 's-gcf-alice', 'guest-cf-room');
-  const guest = await joinAsGuest(browser, member.token);
+  const member = await hostInNewContext(browser, { room: 'guest-cf-room', name: 'Alice' });
+  const guest = await joinAsGuest(browser, member.inviteUrl, 'Guest');
   try {
     await guest.page.locator('button.vote-card[data-value="5"]').click();
     await expect(guest.page.locator('#show-votes-button')).toBeHidden();
@@ -57,9 +30,8 @@ test('a guest granted Facilitator runs the room after the facilitator leaves', a
 });
 
 test('a guest facilitator is demoted and loses the controls', async ({ browser }) => {
-  seedSession({ id: 's-gcf-demote', userId: 'u-gcf-demote' });
-  const member = await openRoomAsMember(browser, 's-gcf-demote', 'guest-cf-demote');
-  const guest = await joinAsGuest(browser, member.token);
+  const member = await hostInNewContext(browser, { room: 'guest-cf-demote', name: 'Alice' });
+  const guest = await joinAsGuest(browser, member.inviteUrl, 'Guest');
   try {
     await guestRoleSelect(member).selectOption('Facilitator');
     await expect(guest.page.locator('#facilitator-controls')).toBeVisible();
@@ -75,9 +47,8 @@ test('a guest facilitator is demoted and loses the controls', async ({ browser }
 });
 
 test('a guest facilitator who refreshes is still Facilitator', async ({ browser }) => {
-  seedSession({ id: 's-gcf-reload', userId: 'u-gcf-reload' });
-  const member = await openRoomAsMember(browser, 's-gcf-reload', 'guest-cf-reload');
-  const guest = await joinAsGuest(browser, member.token);
+  const member = await hostInNewContext(browser, { room: 'guest-cf-reload', name: 'Alice' });
+  const guest = await joinAsGuest(browser, member.inviteUrl, 'Guest');
   try {
     await guestRoleSelect(member).selectOption('Facilitator');
     await expect(guest.page.locator('#show-votes-button')).toBeVisible();
@@ -92,16 +63,15 @@ test('a guest facilitator who refreshes is still Facilitator', async ({ browser 
 });
 
 test('a second tab with the same session replaces the first', async ({ browser }) => {
-  seedSession({ id: 's-gcf-replace', userId: 'u-gcf-replace' });
-  const member = await openRoomAsMember(browser, 's-gcf-replace', 'guest-cf-replace');
-  const guest = await joinAsGuest(browser, member.token);
+  const member = await hostInNewContext(browser, { room: 'guest-cf-replace', name: 'Alice' });
+  const guest = await joinAsGuest(browser, member.inviteUrl, 'Guest');
   try {
     const stored = await guest.page.evaluate(() => sessionStorage.getItem('scrumPokerGuest'));
     expect(stored).not.toBeNull();
 
     const second = await guest.context.newPage();
     await second.addInitScript((value) => sessionStorage.setItem('scrumPokerGuest', value), stored);
-    await second.goto(`/join?token=${member.token}`);
+    await second.goto(member.inviteUrl);
 
     await expect(second.locator('#poker-room-section')).toBeVisible();
     await expect(guest.page.locator('#join-error')).toHaveText('This session continued in another tab or window.');
@@ -113,18 +83,17 @@ test('a second tab with the same session replaces the first', async ({ browser }
 });
 
 test('a refresh into a room that has closed shows the join form with the closed-or-busy message', async ({ browser }) => {
-  seedSession({ id: 's-gcf-closed', userId: 'u-gcf-closed' });
-  const member = await openRoomAsMember(browser, 's-gcf-closed', 'guest-cf-closed');
-  const guest = await joinAsGuest(browser, member.token);
+  const member = await hostInNewContext(browser, { room: 'guest-cf-closed', name: 'Alice' });
+  const guest = await joinAsGuest(browser, member.inviteUrl, 'Guest');
   try {
     const stored = await guest.page.evaluate(() => sessionStorage.getItem('scrumPokerGuest'));
     await member.page.click('#end-session-button');
     await member.page.click('#confirm-end-session-button');
-    await expect(member.page.locator('#login-section')).toBeVisible();
+    await expect(member.page.locator('#join-section')).toBeVisible();
 
     const fresh = await guest.context.newPage();
     await fresh.addInitScript((value) => sessionStorage.setItem('scrumPokerGuest', value), stored);
-    await fresh.goto(`/join?token=${member.token}`);
+    await fresh.goto(member.inviteUrl);
     await expect(fresh.locator('#join-section')).toBeVisible({ timeout: 5000 });
     await expect(fresh.locator('#join-error')).toContainText('may have closed, or the server is busy');
     await expect(fresh.locator('#join-button')).toBeEnabled();
@@ -134,14 +103,13 @@ test('a refresh into a room that has closed shows the join form with the closed-
 });
 
 test('after being replaced, a manual Join is a new guest and does not displace the newer tab', async ({ browser }) => {
-  seedSession({ id: 's-gcf-rejoin', userId: 'u-gcf-rejoin' });
-  const member = await openRoomAsMember(browser, 's-gcf-rejoin', 'guest-cf-rejoin');
-  const guest = await joinAsGuest(browser, member.token);
+  const member = await hostInNewContext(browser, { room: 'guest-cf-rejoin', name: 'Alice' });
+  const guest = await joinAsGuest(browser, member.inviteUrl, 'Guest');
   try {
     const stored = await guest.page.evaluate(() => sessionStorage.getItem('scrumPokerGuest'));
     const newer = await guest.context.newPage();
     await newer.addInitScript((value) => sessionStorage.setItem('scrumPokerGuest', value), stored);
-    await newer.goto(`/join?token=${member.token}`);
+    await newer.goto(member.inviteUrl);
     await expect(newer.locator('#poker-room-section')).toBeVisible();
     await expect(guest.page.locator('#join-error')).toHaveText('This session continued in another tab or window.');
 

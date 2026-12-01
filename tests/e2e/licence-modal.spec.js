@@ -1,20 +1,7 @@
 const { test, expect } = require('@playwright/test');
-const { seedSession } = require('./helpers/seed');
-const { injectSession } = require('./helpers/_auth');
+const { createRoom, joinAsGuest } = require('./helpers/createRoom');
 
 const BODY_LINE = '1. Grant of licence.';
-
-async function joinRoom(page, context, { sessionId, name, role, room = 'licence-room' }) {
-  seedSession({ id: sessionId, userId: `u-${sessionId}` });
-  await injectSession(context, sessionId);
-  await page.goto('/');
-  await expect(page.locator('#connection-status')).toHaveText('Connected');
-  await page.fill('#room-input', room);
-  await page.fill('#name-input', name);
-  await page.selectOption('#role-select', role);
-  await page.click('#login-button');
-  await expect(page.locator('#poker-room-section')).toBeVisible();
-}
 
 function watchErrors(page) {
   const errors = [];
@@ -25,9 +12,9 @@ function watchErrors(page) {
 const dialog = (page) => page.locator('dialog.licence-modal');
 const licenceLink = (page) => page.locator('a[data-licence-modal]');
 
-test('opens over the room and restores focus on Esc', async ({ page, context }) => {
+test('opens over the room and restores focus on Esc', async ({ page }) => {
   const errors = watchErrors(page);
-  await joinRoom(page, context, { sessionId: 's-lic1', name: 'Alice', role: 'Facilitator' });
+  await createRoom(page);
   const url = page.url();
 
   await licenceLink(page).click();
@@ -42,8 +29,8 @@ test('opens over the room and restores focus on Esc', async ({ page, context }) 
   expect(errors).toEqual([]);
 });
 
-test('Close button and a backdrop click both close it', async ({ page, context }) => {
-  await joinRoom(page, context, { sessionId: 's-lic2', name: 'Alice', role: 'Facilitator' });
+test('Close button and a backdrop click both close it', async ({ page }) => {
+  await createRoom(page);
 
   await licenceLink(page).click();
   await page.locator('.licence-modal__close').click();
@@ -54,8 +41,8 @@ test('Close button and a backdrop click both close it', async ({ page, context }
   await expect(dialog(page)).not.toHaveAttribute('open', '');
 });
 
-test('reopening shows the licence text once', async ({ page, context }) => {
-  await joinRoom(page, context, { sessionId: 's-lic3', name: 'Alice', role: 'Facilitator' });
+test('reopening shows the licence text once', async ({ page }) => {
+  await createRoom(page);
   for (let i = 0; i < 2; i += 1) {
     await licenceLink(page).click();
     await expect(page.locator('#licence-modal-title')).toBeFocused();
@@ -66,11 +53,10 @@ test('reopening shows the licence text once', async ({ page, context }) => {
   await expect(page.locator('dialog.licence-modal')).toHaveCount(1);
 });
 
-test('a live room survives reading the licence', async ({ page, context, browser }) => {
-  await joinRoom(page, context, { sessionId: 's-lic4', name: 'Alice', role: 'Facilitator', room: 'live-licence' });
-  const bobCtx = await browser.newContext();
-  const bob = await bobCtx.newPage();
-  await joinRoom(bob, bobCtx, { sessionId: 's-lic5', name: 'Bob', role: 'Voter', room: 'live-licence' });
+test('a live room survives reading the licence', async ({ page, browser }) => {
+  const { inviteUrl } = await createRoom(page, { room: 'live-licence' });
+  const guest = await joinAsGuest(browser, inviteUrl, 'Bob');
+  const bob = guest.page;
   await bob.locator('button.vote-card[data-value="8"]').click();
   await expect(page.locator('#participants-list')).toContainText('Bob');
 
@@ -83,12 +69,12 @@ test('a live room survives reading the licence', async ({ page, context, browser
   await page.click('#show-votes-button');
   await expect(page.locator('#ordered-votes-list')).toContainText('Bob');
   await expect(page.locator('#ordered-votes-list')).toContainText('8');
-  await bobCtx.close();
+  await guest.context.close();
 });
 
-test('fits a phone viewport with Close reachable', async ({ page, context }) => {
+test('fits a phone viewport with Close reachable', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
-  await joinRoom(page, context, { sessionId: 's-lic6', name: 'Alice', role: 'Facilitator' });
+  await createRoom(page);
   await licenceLink(page).click();
 
   const box = await dialog(page).boundingBox();
@@ -99,8 +85,8 @@ test('fits a phone viewport with Close reachable', async ({ page, context }) => 
   await expect(page.locator('.licence-modal__close')).toBeInViewport();
 });
 
-test('the privacy link opens in a new tab', async ({ page, context }) => {
-  await joinRoom(page, context, { sessionId: 's-lic7', name: 'Alice', role: 'Facilitator' });
+test('the privacy link opens in a new tab', async ({ page }) => {
+  await createRoom(page);
   await licenceLink(page).click();
   const privacy = dialog(page).locator('a[href="https://sprintsuite.uk/privacy"]');
   await expect(privacy).toHaveAttribute('target', '_blank');
