@@ -216,19 +216,29 @@ app keeps serving until step D1.
 The share token travels in `/join?token=...`, so no log may record query strings.
 Debian's `other-vhosts-access-log` conf writes `%r` (the full request line,
 query included) for every virtual host that has no `CustomLog` of its own, so it
-must go too.
+must go too. Every grep below uses `-R`, not `-r`: the entries in
+`sites-enabled` and `conf-enabled` are symlinks, and `-r` skips them without a
+word.
 
-1. List every log destination, including piped and non-default ones:
+1. List every virtual host, then every one that proxies to the app, then every
+   log destination, including piped and non-default ones:
 
    ```bash
    sudo apache2ctl -S
    ```
 
    ```bash
-   sudo grep -rn "CustomLog\|TransferLog\|ErrorLog\|LogFormat" /etc/apache2
+   sudo grep -Rln "127.0.0.1:3000" /etc/apache2/sites-enabled
    ```
 
-   Note every file or pipe target these show; step C greps each one.
+   ```bash
+   sudo grep -Rn "CustomLog\|TransferLog\|ErrorLog\|LogFormat" /etc/apache2/apache2.conf /etc/apache2/sites-enabled /etc/apache2/conf-enabled
+   ```
+
+   Note every vhost serving `sprintpoker.uk`, `www.sprintpoker.uk`,
+   `scrum-poker.uk` or `www.scrum-poker.uk` on port 80 or 443 (steps 3 and 4
+   edit each one), and every file or pipe target the last command shows (step C
+   greps each one).
 
 2. Disable the Debian catch-all:
 
@@ -236,16 +246,17 @@ must go too.
    sudo a2disconf other-vhosts-access-log
    ```
 
-3. Edit the vhost (manual) so its `CustomLog` uses a query-free format. The live
-   file is `/etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf`; the name is
+3. Edit the app vhost (manual). The live file is
+   `/etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf`; the name is
    historical and the public domain is `sprintpoker.uk`:
 
    ```bash
    sudoedit /etc/apache2/sites-available/scrum-poker.uk-le-ssl.conf
    ```
 
-   It must contain these lines (`%U` is the path without the query string), and
-   no other `CustomLog` using `%r` or `combined`:
+   Its `ServerName` must be `sprintpoker.uk` with no `ServerAlias`, and it must
+   contain these lines (`%U` is the path without the query string), with no other
+   `CustomLog` using `%r` or `combined`:
 
    ```apache
    LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
@@ -256,18 +267,46 @@ must go too.
    ProxyPassReverse / http://127.0.0.1:3000/
    ```
 
+   Delete any `Header` rule for `Strict-Transport-Security`,
+   `X-Content-Type-Options`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
+   `Cross-Origin-Resource-Policy`, `Permissions-Policy`, `Referrer-Policy` or
+   `Content-Security-Policy`. The app sends all of them, and an edge copy turns
+   into a second header that silently disables COOP and CORP (step D4 checks).
+
    Apache appends the peer address to any client `X-Forwarded-For`, and the app
    trusts only the last entry (`trust proxy 1`). Do not add `ProxyAddHeaders Off`
-   or a `RequestHeader` rule that overwrites or unsets it. Do not set
-   `Referrer-Policy` or the CSP at the edge; the app owns both.
+   or a `RequestHeader` rule that overwrites or unsets it.
 
-4. Enable the modules:
+4. Redirect every other hostname (manual). The Turnstile check accepts only
+   `sprintpoker.uk`, so `www.sprintpoker.uk`, `scrum-poker.uk` and
+   `www.scrum-poker.uk` must not reach the app. In every other vhost step 1
+   noted (the three aliases on 443, and all four names on 80), remove the
+   `ProxyPass`, `ProxyPassReverse` and `RewriteRule`/`RewriteCond` lines, keep
+   the TLS lines, and add exactly these. If an alias is a `ServerAlias` of the
+   app vhost, move it into its own vhost with these lines and that
+   certificate's TLS lines:
 
-   ```bash
-   sudo a2enmod proxy proxy_http proxy_wstunnel headers
+   ```apache
+   Redirect permanent / https://sprintpoker.uk/
+   LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
+   CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
    ```
 
-5. Test, then reload:
+   `Redirect` keeps the path and query, so old `/join?token=...` links still work,
+   and the query-free `CustomLog` keeps those tokens out of the log. Then the app
+   must be proxied from one file only. Expected output: that single path:
+
+   ```bash
+   sudo grep -Rln "127.0.0.1:3000" /etc/apache2/sites-enabled
+   ```
+
+5. Enable the modules:
+
+   ```bash
+   sudo a2enmod proxy proxy_http proxy_wstunnel alias
+   ```
+
+6. Test, then reload:
 
    ```bash
    sudo apache2ctl configtest
@@ -275,6 +314,37 @@ must go too.
 
    ```bash
    sudo systemctl reload apache2
+   ```
+
+7. Check each redirect. Every command must print
+   `301 https://sprintpoker.uk/r-check?x=1`:
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'https://www.sprintpoker.uk/r-check?x=1'
+   ```
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'https://scrum-poker.uk/r-check?x=1'
+   ```
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'https://www.scrum-poker.uk/r-check?x=1'
+   ```
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'http://sprintpoker.uk/r-check?x=1'
+   ```
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'http://www.sprintpoker.uk/r-check?x=1'
+   ```
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'http://scrum-poker.uk/r-check?x=1'
+   ```
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'http://www.scrum-poker.uk/r-check?x=1'
    ```
 
 ### C. Probe before restarting the app
@@ -285,14 +355,20 @@ must go too.
    PROBE=$(openssl rand -hex 8)
    ```
 
-2. Send it as both a path and a query token:
+2. Send it as both a path and a query token through every hostname, over HTTPS
+   then HTTP. Each prints four status codes:
 
    ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' "https://sprintpoker.uk/probe-$PROBE?token=$PROBE"
+   for h in sprintpoker.uk www.sprintpoker.uk scrum-poker.uk www.scrum-poker.uk; do curl -s -o /dev/null -w '%{http_code}\n' "https://$h/probe-$PROBE?token=$PROBE"; done
    ```
 
-3. Positive check: the vhost's own access log must contain the path exactly once
-   (expected `1`). This proves the request reached this vhost and was logged:
+   ```bash
+   for h in sprintpoker.uk www.sprintpoker.uk scrum-poker.uk www.scrum-poker.uk; do curl -s -o /dev/null -w '%{http_code}\n' "http://$h/probe-$PROBE?token=$PROBE"; done
+   ```
+
+3. Positive check: the shared access log must contain the path once per request
+   (expected `8`). This proves every one of those vhosts received the probe and
+   logged it:
 
    ```bash
    sudo grep -c "probe-$PROBE" /var/log/apache2/sprintpoker-access.log
@@ -333,11 +409,39 @@ must go too.
    curl -fsS -w '\n' http://127.0.0.1:3000/health
    ```
 
-4. Manual browser check, no command: open `https://sprintpoker.uk/`, complete the
+4. Count each security header on a live response. The app owns them, so each
+   command must print `1`. A `2` means an edge `Header` rule is still adding a
+   copy (go back to B3); a `0` means the header is missing:
+
+   ```bash
+   curl -sS -D - -o /dev/null https://sprintpoker.uk/join | grep -ci '^strict-transport-security:'
+   ```
+
+   ```bash
+   curl -sS -D - -o /dev/null https://sprintpoker.uk/join | grep -ci '^x-content-type-options:'
+   ```
+
+   ```bash
+   curl -sS -D - -o /dev/null https://sprintpoker.uk/join | grep -ci '^x-frame-options:'
+   ```
+
+   ```bash
+   curl -sS -D - -o /dev/null https://sprintpoker.uk/join | grep -ci '^cross-origin-opener-policy:'
+   ```
+
+   ```bash
+   curl -sS -D - -o /dev/null https://sprintpoker.uk/join | grep -ci '^cross-origin-resource-policy:'
+   ```
+
+   ```bash
+   curl -sS -D - -o /dev/null https://sprintpoker.uk/join | grep -ci '^permissions-policy:'
+   ```
+
+5. Manual browser check, no command: open `https://sprintpoker.uk/`, complete the
    real Turnstile challenge and create a room. Automated tests stub the
    verification and cannot prove this.
 
-5. Only then deploy the Hub tile, which publishes the link.
+6. Only then deploy the Hub tile, which publishes the link.
 
 Service logs need sudo:
 
@@ -368,5 +472,6 @@ Expected response shape:
 ## Reverse Proxy
 
 Production uses Apache, not Nginx. It terminates TLS and forwards HTTP and
-WebSocket traffic to Node. The directives are in runbook step B3, and an example
-vhost with mirrored security headers is in `README.md`.
+WebSocket traffic to Node. The directives are in runbook steps B3 and B4, and
+example vhosts are in `README.md`. The app sends every security header itself;
+the edge adds none.

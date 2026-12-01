@@ -32,18 +32,13 @@ environment: `docs/deployment.md`.
 
 Apache terminates TLS and proxies to Node, which listens on `127.0.0.1` only.
 Apache appends the client address to `X-Forwarded-For`, which the app trusts.
+Only `sprintpoker.uk` reaches the app; every other hostname gets a 301 to it,
+because the Turnstile check accepts that one hostname only.
 
 ```apache
 <VirtualHost *:443>
     ServerName sprintpoker.uk
-    # TLS directives from certbot / your CA
-
-    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
-    Header always set X-Content-Type-Options "nosniff"
-    Header always set X-Frame-Options "DENY"
-    Header always set Cross-Origin-Opener-Policy "same-origin"
-    Header always set Cross-Origin-Resource-Policy "same-origin"
-    Header always set Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
+    # TLS directives from certbot / your CA. No ServerAlias here.
 
     ProxyPass /ws ws://127.0.0.1:3000/ws
     ProxyPassReverse /ws ws://127.0.0.1:3000/ws
@@ -54,16 +49,42 @@ Apache appends the client address to `X-Forwarded-For`, which the app trusts.
     LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
     CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
 </VirtualHost>
+
+# Repeat for scrum-poker.uk (ServerAlias www.scrum-poker.uk) with its own certificate.
+<VirtualHost *:443>
+    ServerName www.sprintpoker.uk
+    # TLS directives for this name from certbot / your CA.
+
+    Redirect permanent / https://sprintpoker.uk/
+    LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
+    CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
+</VirtualHost>
+
+<VirtualHost *:80>
+    ServerName sprintpoker.uk
+    ServerAlias www.sprintpoker.uk scrum-poker.uk www.scrum-poker.uk
+
+    Redirect permanent / https://sprintpoker.uk/
+    LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
+    CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
+</VirtualHost>
 ```
 
-The app owns `Referrer-Policy`, per page: `no-referrer` everywhere except the
-splash page, which sends `strict-origin-when-cross-origin` because Turnstile
-needs the origin referrer. Do not set it at the edge; any `Header` rule for it
-would override the app's value and break Turnstile. The app's CSP allows
-`https://challenges.cloudflare.com` in `script-src` and `frame-src`; do not
-replace it at the edge either.
+`Redirect permanent` keeps the path and the query string, so an old
+`/join?token=...` link still lands in its room.
 
-Required Apache modules: `proxy`, `proxy_http`, `proxy_wstunnel` and `headers`.
+The app sets every security header itself: CSP, HSTS, `X-Content-Type-Options`,
+`X-Frame-Options`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`,
+`Permissions-Policy` and `Referrer-Policy`. Do not add a `Header` rule for any of
+them. On a proxied response `Header always set` adds a second copy instead of
+replacing the app's, and the browser then ignores the doubled COOP and CORP
+values. `Referrer-Policy` is per page (`strict-origin-when-cross-origin` on the
+splash page, where Turnstile needs the origin referrer, and `no-referrer`
+everywhere else), and the CSP allows `https://challenges.cloudflare.com`; an
+edge rule would break both. Runbook step D4 counts each header on a live
+response.
+
+Required Apache modules: `proxy`, `proxy_http`, `proxy_wstunnel` and `alias`.
 Enabling them, disabling Debian's query-logging catch-all, and probing the logs
 before the app restarts are covered step by step in the
 [deploy runbook](docs/deployment.md#deploy-runbook).
