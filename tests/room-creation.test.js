@@ -107,16 +107,63 @@ test('the 11th attempt from one IPv6 /64 is limited across addresses', async () 
   assert.equal((await post(app, '2001:db8:a:c::1')).status, 201, 'another /64 is unaffected');
 });
 
-test('a new client past the tracked-IP cap is still served, with one warning per window', async () => {
-  let calls = 0;
-  const warnings = [];
-  const logger = { warn: (...args) => warnings.push(args) };
-  const { app } = build({ maxTrackedIps: 1, logger, verify: async () => { calls++; return { ok: true }; } });
+function counting(opts = {}) {
+  const seen = { calls: 0, warnings: [] };
+  const logger = { warn: (...args) => seen.warnings.push(args) };
+  const verify = async () => { seen.calls++; return { ok: true }; };
+  return { seen, ...build({ maxTrackedIps: 1, logger, verify, ...opts }) };
+}
+
+test('past the tracked-IP cap a new client is served, with one warning per window', async () => {
+  const { app, seen } = counting();
   assert.equal((await post(app, '8.8.8.1')).status, 201);
   assert.equal((await post(app, '8.8.8.2')).status, 201);
   assert.equal((await post(app, '8.8.8.3')).status, 201);
-  assert.equal(calls, 3);
-  assert.equal(warnings.length, 1);
+  assert.equal(seen.calls, 3);
+  assert.equal(seen.warnings.length, 1);
+  assert.ok(!JSON.stringify(seen.warnings).includes('tok'));
+});
+
+test('past the tracked-IP cap one untracked client is refused on its 11th attempt without verify', async () => {
+  const { app, seen } = counting();
+  await post(app, '8.8.8.1');
+  for (let i = 0; i < 10; i++) assert.equal((await post(app, '9.9.9.9')).status, 201);
+  const res = await post(app, '9.9.9.9');
+  assert.equal(res.status, 429);
+  assert.deepEqual(res.body, { error: 'rate_limited' });
+  assert.equal(seen.calls, 11);
+});
+
+test('many untracked clients exhaust the overflow aggregate -> 503 capacity without verify', async () => {
+  const { app, seen } = counting({ maxRooms: 1000 });
+  await post(app, '8.8.8.1');
+  for (let i = 0; i < 300; i++) assert.equal((await post(app, `10.0.${i >> 8}.${i & 255}`)).status, 201);
+  const res = await post(app, '10.9.9.9');
+  assert.equal(res.status, 503);
+  assert.deepEqual(res.body, { error: 'capacity' });
+  assert.equal(seen.calls, 301);
+});
+
+test('a tracked client is unaffected by an exhausted sketch and aggregate', async () => {
+  const { app } = counting({ maxRooms: 1000 });
+  assert.equal((await post(app, '8.8.8.1')).status, 201);
+  for (let i = 0; i < 10; i++) await post(app, '9.9.9.9');
+  assert.equal((await post(app, '9.9.9.9')).status, 429);
+  for (let i = 0; i < 290; i++) await post(app, `10.0.${i >> 8}.${i & 255}`);
+  assert.equal((await post(app, '10.9.9.9')).status, 503);
+  for (let i = 0; i < 9; i++) assert.equal((await post(app, '8.8.8.1')).status, 201);
+  assert.equal((await post(app, '8.8.8.1')).status, 429);
+});
+
+test('an overflow client that later becomes tracked keeps its count', async () => {
+  let t = 1_000_000;
+  const { app } = counting({ now: () => t });
+  await post(app, '8.8.8.1');
+  t += 59 * 60 * 1000;
+  for (let i = 0; i < 6; i++) assert.equal((await post(app, '9.9.9.9')).status, 201);
+  t += 60 * 1000 + 1;
+  for (let i = 0; i < 4; i++) assert.equal((await post(app, '9.9.9.9')).status, 201);
+  assert.equal((await post(app, '9.9.9.9')).status, 429);
 });
 
 test('a request prunes only its own IP; others wait for the periodic sweep', () => {
