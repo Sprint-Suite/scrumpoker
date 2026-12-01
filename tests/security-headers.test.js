@@ -28,10 +28,20 @@ test("GET /health carries X-Content-Type-Options: nosniff", async () => {
   assert.equal(res.headers["x-content-type-options"], "nosniff");
 });
 
-test("Referrer-Policy is no-referrer on routes, the splash and static files", async () => {
-  for (const p of ["/health", "/", "/join", "/js/splash.js", "/api/config"]) {
+test("Referrer-Policy is no-referrer on the room page, the API and static assets", async () => {
+  for (const p of ["/health", "/join", "/join.html", "/js/splash.js", "/css/poker.css", "/api/config", "/ws", "/license"]) {
     const res = await request(build()).get(p);
     assert.equal(res.headers["referrer-policy"], "no-referrer", p);
+  }
+  const post = await request(build()).post("/api/rooms").send({});
+  assert.equal(post.headers["referrer-policy"], "no-referrer", "POST /api/rooms");
+});
+
+test("the splash page keeps strict-origin-when-cross-origin for Turnstile", async () => {
+  for (const p of ["/", "/index.html", "/index"]) {
+    const res = await request(build()).get(p);
+    assert.equal(res.status, 200, p);
+    assert.equal(res.headers["referrer-policy"], "strict-origin-when-cross-origin", p);
   }
 });
 
