@@ -196,3 +196,16 @@ test('a closed-room refusal followed by the server close keeps the closed-room m
   await expect.poll(() => page.evaluate(() => window.closesHandled)).toBe(1);
   await expect(page.locator('#join-error')).toHaveText('This room has closed or the link is invalid.');
 });
+
+test('an ordinary server error that mentions "invalid" keeps the guest in the room', async ({ page }) => {
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    ws.onMessage(() => {
+      ws.send(JSON.stringify({ type: 'error', payload: { message: 'Invalid vote value.' } }));
+    });
+  });
+  await page.goto(`/join?token=${'c'.repeat(32)}`);
+  await page.fill('#join-name-input', 'Guest');
+  await page.click('#join-button');
+  await expect(page.locator('#vote-error')).toHaveText('Invalid vote value.');
+  await expect(page.locator('#join-error')).not.toHaveText('Invalid vote value.');
+});

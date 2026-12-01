@@ -6,6 +6,8 @@
     const cardDeck = window.ScrumPokerCardDeck;
     const voteResults = window.ScrumPokerVoteResults;
     const CLOSED_OR_BUSY = 'This room may have closed, or the server is busy. Try again in a moment.';
+    // Must match the server's refusal in lib/wsHandlers.js.
+    const ROOM_REFUSED = 'This room has closed or the link is invalid.';
     const guestSession = window.ScrumPokerGuestSession;
 
     // --- DOM Elements ---
@@ -202,7 +204,7 @@
     function onError(payload) {
         const errorMessage = payload?.message || 'Something went wrong.';
         console.error('Server error:', errorMessage);
-        if (/closed|invalid|expired/i.test(errorMessage)) {
+        if (errorMessage === ROOM_REFUSED) {
             ended = true;
             return backToJoin(errorMessage, { forgetKey: true });
         }
