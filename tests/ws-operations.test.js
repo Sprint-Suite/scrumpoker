@@ -6,16 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
-const { createSessionsStore } = require('@suite/auth-client/lib/sessions-db');
+const harness = require('./helpers/ws-harness');
 
 const repoRoot = path.resolve(__dirname, '..');
-
-// Stable test session used to authenticate WS upgrades.
-const TEST_SESSION_ID = 'test-session-token';
-const TEST_USER_ID = 'test-user-id';
-const TEST_TEAM = { id: 't1', name: 'Alpha', role: 'lead' };
-const TEST_COMPANY = { id: 'co1', name: 'Acme' };
-const SESSION_COOKIE = `poker_session=${TEST_SESSION_ID}`;
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -66,21 +59,9 @@ async function stopProcess(child) {
   });
 }
 
-async function startServer(t) {
+async function startServerProcess(t) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scrumpoker-test-'));
   const dbPath = path.join(tempDir, 'poker-sessions.db');
-
-  // Pre-seed the sessions DB so the test session cookie is valid on first request.
-  const store = createSessionsStore(dbPath);
-  store.create({
-    id: TEST_SESSION_ID,
-    userId: TEST_USER_ID,
-    centralSessionId: 'central-test',
-    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-    entitled: true,
-    teams: [TEST_TEAM],
-    company: TEST_COMPANY
-  });
 
   const port = await getFreePort();
   const child = spawn(process.execPath, ['server.js'], {
@@ -159,10 +140,8 @@ function waitForMessage(ws, predicate, timeoutMs = 3000) {
   });
 }
 
-async function connectClient(t, port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
-    headers: { cookie: SESSION_COOKIE }
-  });
+async function connectClient(t, port, token) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
   t.after(() => {
     if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
       ws.close();
@@ -208,7 +187,7 @@ async function login(client, payload) {
 }
 
 test('health endpoint reports a running app', async (t) => {
-  const { port } = await startServer(t);
+  const { port } = await startServerProcess(t);
   const response = await fetch(`http://127.0.0.1:${port}/health`);
   const body = await response.json();
 
@@ -221,7 +200,7 @@ test('health endpoint reports a running app', async (t) => {
 });
 
 test('admin routes are removed (404)', async (t) => {
-  const { port } = await startServer(t);
+  const { port } = await startServerProcess(t);
   const keysRes = await fetch(`http://127.0.0.1:${port}/api/admin/keys`);
   assert.equal(keysRes.status, 404);
 
@@ -229,8 +208,8 @@ test('admin routes are removed (404)', async (t) => {
   assert.equal(sessionRes.status, 404);
 });
 
-test('unauthenticated WebSocket upgrade is rejected with 401', async (t) => {
-  const { port } = await startServer(t);
+test('WebSocket upgrade without a valid token is rejected with 401', async (t) => {
+  const { port } = await startServerProcess(t);
 
   await new Promise((resolve, reject) => {
     // No cookie header — server must reject the upgrade with 401.
@@ -267,37 +246,35 @@ test('unauthenticated WebSocket upgrade is rejected with 401', async (t) => {
   });
 });
 
-test('WebSocket workflow covers login, voting, reveal, reset, and role limits', async (t) => {
-  const { port } = await startServer(t);
+async function inProcessRoom(t) {
+  const server = await harness.startServer(t);
+  const { shareToken, hostKey } = harness.createRoomFor(server);
+  const connect = () => connectClient(t, server.port, shareToken);
+  return { server, hostKey, connect };
+}
 
-  const alice = await connectClient(t, port);
-  const aliceInitialState = await login(alice, {
-    name: 'Alice',
-    role: 'Facilitator',
-    room: 'baseline'
-  });
+test('WebSocket workflow covers login, voting, reveal, reset, and role limits', async (t) => {
+  const { hostKey, connect } = await inProcessRoom(t);
+
+  const alice = await connect();
+  const aliceInitialState = await login(alice, { name: 'Alice', hostKey });
 
   assert.equal(findParticipant(aliceInitialState, 'Alice').role, 'Facilitator');
   assert.deepEqual(aliceInitialState.facilitatorIds, [alice.id]);
 
-  const bob = await connectClient(t, port);
+  const bob = await connect();
   const aliceSeesBob = waitForState(alice.ws, (state) => Boolean(findParticipant(state, 'Bob')));
-  const bobInitialState = await login(bob, {
-    name: 'Bob',
-    role: 'Voter',
-    room: 'baseline'
-  });
+  const bobInitialState = await login(bob, { name: 'Bob' });
   await aliceSeesBob;
 
   assert.equal(findParticipant(bobInitialState, 'Bob').role, 'Voter');
   assert.equal(bobInitialState.participants.length, 2);
 
-  const oscar = await connectClient(t, port);
-  await login(oscar, {
-    name: 'Oscar',
-    role: 'Observer',
-    room: 'baseline'
-  });
+  const oscar = await connect();
+  await login(oscar, { name: 'Oscar' });
+  const oscarObserves = waitForState(oscar.ws, (state) => findParticipant(state, 'Oscar')?.role === 'Observer');
+  send(oscar.ws, 'changeRole', { newRole: 'Observer' });
+  await oscarObserves;
 
   const staleSetItemError = waitForMessage(
     alice.ws,
@@ -393,21 +370,13 @@ test('WebSocket workflow covers login, voting, reveal, reset, and role limits', 
 });
 
 test('facilitator can end a room session for every participant', async (t) => {
-  const { port } = await startServer(t);
+  const { server, hostKey, connect } = await inProcessRoom(t);
 
-  const alice = await connectClient(t, port);
-  await login(alice, {
-    name: 'Alice',
-    role: 'Facilitator',
-    room: 'baseline'
-  });
+  const alice = await connect();
+  await login(alice, { name: 'Alice', hostKey });
 
-  const bob = await connectClient(t, port);
-  await login(bob, {
-    name: 'Bob',
-    role: 'Voter',
-    room: 'baseline'
-  });
+  const bob = await connect();
+  await login(bob, { name: 'Bob' });
 
   const voterEndSessionError = waitForMessage(
     bob.ws,
@@ -428,8 +397,7 @@ test('facilitator can end a room session for every participant', async (t) => {
   send(alice.ws, 'endSession', {});
   await Promise.all([aliceEnded, bobEnded]);
 
-  const health = await fetch(`http://127.0.0.1:${port}/health`).then((response) => response.json());
-  assert.equal(health.rooms, 0);
+  assert.equal(server.rooms.size, 0);
 
   const loggedOutError = waitForMessage(
     bob.ws,
@@ -437,20 +405,4 @@ test('facilitator can end a room session for every participant', async (t) => {
   );
   send(bob.ws, 'vote', { vote: '8' });
   await loggedOutError;
-});
-
-test('login is rejected when required fields are missing', async (t) => {
-  const { port } = await startServer(t);
-  const client = await connectClient(t, port);
-
-  const errorPromise = waitForMessage(
-    client.ws,
-    (message) => message.type === 'error' && message.payload?.message === 'Login requires name, role and room.'
-  );
-  send(client.ws, 'login', {
-    name: 'Mallory'
-    // missing role and room
-  });
-
-  await errorPromise;
 });

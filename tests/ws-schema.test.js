@@ -5,44 +5,33 @@ const { validateMessage } = require('../schemas/ws');
 
 // --- login ---
 
-test('validateMessage: login with name+role+room is valid', () => {
-  const result = validateMessage('login', { name: 'Alice', role: 'Facilitator', room: 'sprint-1' });
+test('login strips role and room, accepts a 32-hex hostKey, rejects hostKey \'x\'', () => {
+  const hostKey = 'a'.repeat(32);
+  const result = validateMessage('login', { name: 'Alice', role: 'Facilitator', room: 'sprint-1', hostKey });
   assert.equal(result.ok, true);
-  assert.equal(result.data.name, 'Alice');
-  assert.equal(result.data.role, 'Facilitator');
-  assert.equal(result.data.room, 'sprint-1');
+  assert.deepEqual(result.data, { name: 'Alice', hostKey });
+  assert.equal(validateMessage('login', { name: 'Alice', hostKey: 'x' }).ok, false);
 });
 
-test('validateMessage: login with name only (anon) is valid', () => {
+test('validateMessage: login with name only is valid', () => {
   const result = validateMessage('login', { name: 'Bob' });
   assert.equal(result.ok, true);
   assert.equal(result.data.name, 'Bob');
-  assert.equal(result.data.role, undefined);
 });
 
 test('validateMessage: login with empty name is invalid', () => {
-  const result = validateMessage('login', { name: '', role: 'Voter', room: 'r1' });
+  const result = validateMessage('login', { name: '' });
   assert.equal(result.ok, false);
 });
 
 test('validateMessage: login with missing name is invalid', () => {
-  const result = validateMessage('login', { role: 'Voter', room: 'r1' });
+  const result = validateMessage('login', {});
   assert.equal(result.ok, false);
 });
 
 test('validateMessage: login with name exceeding 80 chars is invalid', () => {
-  const result = validateMessage('login', { name: 'x'.repeat(81), role: 'Voter', room: 'r1' });
+  const result = validateMessage('login', { name: 'x'.repeat(81) });
   assert.equal(result.ok, false);
-});
-
-test('validateMessage: login with invalid role is invalid', () => {
-  const result = validateMessage('login', { name: 'Alice', role: 'Superuser', room: 'r1' });
-  assert.equal(result.ok, false);
-});
-
-test('validateMessage: login with a 150-char room name is valid (old handler had no length cap)', () => {
-  const result = validateMessage('login', { name: 'Alice', role: 'Facilitator', room: 'r'.repeat(150) });
-  assert.equal(result.ok, true);
 });
 
 // --- vote ---

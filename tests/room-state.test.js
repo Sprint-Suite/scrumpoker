@@ -228,12 +228,12 @@ test('getRoomState includes the room shareToken', () => {
   assert.match(state.payload.shareToken, /^[0-9a-f]{32}$/);
 });
 
-test('getRoomParticipants does not leak the internal authed flag', () => {
+test('getRoomParticipants does not leak the socket', () => {
   const { getRoomParticipants } = require('../lib/roomState');
-  const participants = { u1: { id: 'u1', ws: {}, name: 'U', role: 'Voter', vote: null, roomName: 'co1-r', authed: true } };
+  const participants = { u1: { id: 'u1', ws: {}, name: 'U', role: 'Voter', vote: null, roomName: 'co1-r' } };
   const out = getRoomParticipants(participants, 'co1-r');
   assert.equal(out.length, 1);
-  assert.equal(out[0].authed, undefined);
+  assert.equal(out[0].ws, undefined);
   assert.equal(out[0].name, 'U');
 });
 

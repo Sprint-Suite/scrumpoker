@@ -11,7 +11,7 @@ const {
   handleStartNextRound,
   handleVote
 } = require('../lib/wsHandlers');
-const { joinRoom, normalizeFacilitators } = require('../lib/roomState');
+const { addRoom, joinRoom, normalizeFacilitators } = require('../lib/roomState');
 const { ROLES } = require('../lib/roles');
 
 function createHarness(t) {
@@ -33,14 +33,6 @@ function createHarness(t) {
   };
 }
 
-function loginPayload(overrides = {}) {
-  return { name: 'Alice', role: ROLES.FACILITATOR, room: 'planning', ...overrides };
-}
-
-function wsWith(userId, company = { id: 'co1', name: 'Acme' }) {
-  return { userId, authed: true, company, teams: [] };
-}
-
 function participant(id, roomName, overrides = {}) {
   return {
     id,
@@ -49,58 +41,15 @@ function participant(id, roomName, overrides = {}) {
     role: ROLES.VOTER,
     vote: null,
     roomName,
-    authed: true,
     ...overrides
   };
 }
 
-test('handleLogin rejects missing fields and no-company authed session', (t) => {
+test('handleLogin rejects a missing name', (t) => {
   const harness = createHarness(t);
-
-  // Missing name — should error immediately
-  handleLogin({
-    ...harness,
-    ws: wsWith('alice'),
-    userId: 'alice',
-    payload: {}
-  });
-
-  // Authed but company is null — must error
-  handleLogin({
-    ...harness,
-    ws: { userId: 'alice', authed: true, company: null, teams: [] },
-    userId: 'alice',
-    payload: loginPayload()
-  });
-
-  assert.deepEqual(harness.clientMessages.map(({ message }) => message.payload.message), [
-    'Login requires a name.',
-    'No company on your session — re-launch poker from the hub.'
-  ]);
-});
-
-test('handleLogin creates participants and downgrades duplicate facilitator requests', (t) => {
-  const harness = createHarness(t);
-
-  handleLogin({
-    ...harness,
-    ws: wsWith('alice'),
-    userId: 'alice',
-    payload: loginPayload({ name: 'Alice', role: ROLES.FACILITATOR })
-  });
-
-  handleLogin({
-    ...harness,
-    ws: wsWith('bob'),
-    userId: 'bob',
-    payload: loginPayload({ name: 'Bob', role: ROLES.FACILITATOR })
-  });
-
-  const roomName = 'co1-planning';
-  assert.deepEqual(harness.rooms.get(roomName).facilitatorIds, ['alice']);
-  assert.equal(harness.participants.alice.role, ROLES.FACILITATOR);
-  assert.equal(harness.participants.bob.role, ROLES.VOTER);
-  assert.deepEqual(harness.roomStates, [roomName, roomName]);
+  handleLogin({ ...harness, ws: { userId: 'alice' }, userId: 'alice', payload: {} });
+  assert.deepEqual(harness.clientMessages.map(({ message }) => message.payload.message), ['Login requires a name.']);
+  assert.equal(harness.participants.alice, undefined);
 });
 
 test('handleVote enforces observer and revealed-vote restrictions', (t) => {
@@ -235,8 +184,8 @@ test('handleChangeRole enforces facilitator-only changes to other users', (t) =>
   const room = joinRoom(harness.rooms, roomName, 'alice', 100);
   joinRoom(harness.rooms, roomName, 'bob', 100);
   room.facilitatorIds = ['alice'];
-  harness.participants.alice = participant('alice', roomName, { role: ROLES.FACILITATOR, authed: true });
-  harness.participants.bob = participant('bob', roomName, { authed: true });
+  harness.participants.alice = participant('alice', roomName, { role: ROLES.FACILITATOR });
+  harness.participants.bob = participant('bob', roomName);
 
   handleChangeRole({
     ...harness,
@@ -348,8 +297,8 @@ test('handleParticipantExit removes participants and reassigns facilitator', (t)
   const room = joinRoom(harness.rooms, roomName, 'alice', 100);
   joinRoom(harness.rooms, roomName, 'bob', 100);
   room.facilitatorIds = ['alice'];
-  harness.participants.alice = participant('alice', roomName, { role: ROLES.FACILITATOR, authed: true });
-  harness.participants.bob = participant('bob', roomName, { authed: true });
+  harness.participants.alice = participant('alice', roomName, { role: ROLES.FACILITATOR });
+  harness.participants.bob = participant('bob', roomName);
 
   handleParticipantExit({
     ...harness,
@@ -362,64 +311,20 @@ test('handleParticipantExit removes participants and reassigns facilitator', (t)
   assert.deepEqual(harness.roomStates, [roomName]);
 });
 
-test('handleLogin joins a room namespaced by company id', (t) => {
-  const h = createHarness(t);
-  const ws = wsWith('u1');
-  handleLogin({ ws, userId: 'u1', payload: loginPayload(), rooms: h.rooms, participants: h.participants, sendToClient: h.sendToClient, sendRoomState: h.sendRoomState });
-  assert.ok(h.participants['u1']);
-  assert.equal(h.participants['u1'].roomName, 'co1-planning');
-  assert.equal(h.rooms.get('co1-planning').displayName, 'planning');
-  assert.deepEqual(h.roomStates, ['co1-planning']);
-});
-
-test('handleLogin rejects authed login missing role', (t) => {
-  const h = createHarness(t);
-  const ws = wsWith('u1');
-  handleLogin({ ws, userId: 'u1', payload: loginPayload({ role: undefined }), rooms: h.rooms, participants: h.participants, sendToClient: h.sendToClient, sendRoomState: h.sendRoomState });
-  assert.equal(h.participants['u1'], undefined);
-  assert.equal(h.clientMessages.at(-1).message.payload.message, 'Login requires name, role and room.');
-});
-
-test('handleLogin rejects authed login with invalid role', (t) => {
-  const h = createHarness(t);
-  const ws = wsWith('u1');
-  handleLogin({ ws, userId: 'u1', payload: loginPayload({ role: 'Overlord' }), rooms: h.rooms, participants: h.participants, sendToClient: h.sendToClient, sendRoomState: h.sendRoomState });
-  assert.equal(h.participants['u1'], undefined);
-  assert.equal(h.clientMessages.at(-1).message.payload.message, 'Invalid role.');
-});
-
-test('authed login is company-scoped and ignores teamId', (t) => {
-  const harness = createHarness(t);
-  const ws = { userId: 'alice', authed: true, company: { id: 'co1', name: 'Acme' }, teams: [] };
-  handleLogin({ ws, userId: 'alice', payload: { name: 'Alice', role: ROLES.FACILITATOR, room: 'planning' }, rooms: harness.rooms, participants: harness.participants, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
-  assert.ok(harness.rooms.has('co1-planning'));
-  assert.equal(harness.participants.alice.authed, true);
-  assert.equal(harness.participants.alice.role, ROLES.FACILITATOR);
-});
-
-test('anonymous login ignores requested role/room, binds to ws.anonRoom, takes the empty facilitator seat', (t) => {
+test('a guest login ignores requested role/room, binds to ws.anonRoom, takes the empty facilitator seat', (t) => {
   const harness = createHarness(t);
   harness.rooms.set('co1-planning', { users: new Set(), lastActive: Date.now(), votesRevealed: false, facilitatorIds: [], guestKeys: new Map(), holds: new Map(), shareToken: 'tok', displayName: 'planning' });
-  const ws = { userId: 'bob', authed: false, anonRoom: 'co1-planning', anonToken: 'tok' };
+  const ws = { userId: 'bob', anonRoom: 'co1-planning', anonToken: 'tok' };
   handleLogin({ ws, userId: 'bob', payload: { name: 'Bob', role: ROLES.FACILITATOR, room: 'evil-room' }, rooms: harness.rooms, participants: harness.participants, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
   assert.equal(harness.participants.bob.roomName, 'co1-planning');
   assert.equal(harness.participants.bob.role, ROLES.FACILITATOR);
-  assert.equal(harness.participants.bob.authed, false);
   assert.deepEqual(harness.rooms.get('co1-planning').facilitatorIds, ['bob']);
   assert.equal(harness.rooms.get('co1-planning').displayName, 'planning');
 });
 
-test('authed login with no company errors', (t) => {
-  const harness = createHarness(t);
-  const ws = { userId: 'c', authed: true, company: null, teams: [] };
-  handleLogin({ ws, userId: 'c', payload: { name: 'C', role: ROLES.VOTER, room: 'r' }, rooms: harness.rooms, participants: harness.participants, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
-  assert.equal(harness.participants.c, undefined);
-  assert.match(harness.clientMessages.at(-1).message.payload.message, /company/i);
-});
-
 test('anonymous login to a missing room errors (closed/invalid link)', (t) => {
   const harness = createHarness(t);
-  const ws = { userId: 'd', authed: false, anonRoom: 'gone-room' };
+  const ws = { userId: 'd', anonRoom: 'gone-room' };
   handleLogin({ ws, userId: 'd', payload: { name: 'D' }, rooms: harness.rooms, participants: harness.participants, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
   assert.equal(harness.participants.d, undefined);
   assert.match(harness.clientMessages.at(-1).message.payload.message, /closed|invalid/i);
@@ -428,45 +333,18 @@ test('anonymous login to a missing room errors (closed/invalid link)', (t) => {
 test('changeRole step-down hands facilitation to an anonymous member', (t) => {
   const harness = createHarness(t);
   harness.rooms.set('co1-r', { users: new Set(['fac', 'anon']), lastActive: Date.now(), votesRevealed: false, facilitatorIds: ['fac'], shareToken: 'tok' });
-  harness.participants.fac = { id: 'fac', ws: { userId: 'fac' }, name: 'Fac', role: ROLES.FACILITATOR, vote: null, roomName: 'co1-r', authed: true };
-  harness.participants.anon = { id: 'anon', ws: { userId: 'anon' }, name: 'Anon', role: ROLES.VOTER, vote: null, roomName: 'co1-r', authed: false };
+  harness.participants.fac = { id: 'fac', ws: { userId: 'fac' }, name: 'Fac', role: ROLES.FACILITATOR, vote: null, roomName: 'co1-r' };
+  harness.participants.anon = { id: 'anon', ws: { userId: 'anon' }, name: 'Anon', role: ROLES.VOTER, vote: null, roomName: 'co1-r' };
   handleChangeRole({ ws: harness.participants.fac.ws, currentUser: harness.participants.fac, payload: { targetUserId: 'fac', newRole: ROLES.VOTER }, participants: harness.participants, rooms: harness.rooms, sendToClient: harness.sendToClient, sendRoomState: harness.sendRoomState });
   assert.equal(harness.participants.anon.role, ROLES.FACILITATOR);
   assert.deepEqual(harness.rooms.get('co1-r').facilitatorIds, ['anon']);
-});
-
-test('handleLogin for a second room leaves the first room and hands facilitation on', (t) => {
-  const h = createHarness(t);
-  handleLogin({ ...h, ws: wsWith('alice'), userId: 'alice', payload: loginPayload({ name: 'Alice' }) });
-  handleLogin({ ...h, ws: wsWith('bob'), userId: 'bob', payload: loginPayload({ name: 'Bob', role: ROLES.VOTER }) });
-
-  handleLogin({ ...h, ws: wsWith('alice'), userId: 'alice', payload: loginPayload({ name: 'Alice', role: ROLES.VOTER, room: 'retro' }) });
-
-  const planning = h.rooms.get('co1-planning');
-  assert.equal(planning.users.has('alice'), false);
-  assert.deepEqual(planning.facilitatorIds, ['bob']);
-  assert.equal(h.participants.bob.role, ROLES.FACILITATOR);
-  assert.equal(h.participants.alice.roomName, 'co1-retro');
-  assert.deepEqual(h.roomStates.slice(-2), ['co1-planning', 'co1-retro']);
-});
-
-test('a rejected second login leaves the user where they were', (t) => {
-  const h = createHarness(t);
-  handleLogin({ ...h, ws: wsWith('alice'), userId: 'alice', payload: loginPayload({ name: 'Alice' }) });
-
-  handleLogin({ ...h, ws: wsWith('alice'), userId: 'alice', payload: loginPayload({ name: 'Alice', role: 'Owner', room: 'retro' }) });
-
-  assert.equal(h.rooms.get('co1-planning').users.has('alice'), true);
-  assert.deepEqual(h.rooms.get('co1-planning').facilitatorIds, ['alice']);
-  assert.equal(h.participants.alice.roomName, 'co1-planning');
-  assert.equal(h.rooms.has('co1-retro'), false);
 });
 
 test('a guest alone in their room who logs in again rejoins the room, which is kept', (t) => {
   const h = createHarness(t);
   const roomName = 'co1-planning';
   joinRoom(h.rooms, roomName, 'host');
-  const guestWs = { userId: 'guest', authed: false, anonRoom: roomName, anonToken: h.rooms.get(roomName).shareToken };
+  const guestWs = { userId: 'guest', anonRoom: roomName, anonToken: h.rooms.get(roomName).shareToken };
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
   h.rooms.get(roomName).users.delete('host');
 
@@ -481,7 +359,7 @@ test('a guest is refused once their room is recreated under a new token', (t) =>
   const h = createHarness(t);
   const roomName = 'co1-planning';
   joinRoom(h.rooms, roomName, 'host');
-  const guestWs = { userId: 'guest', authed: false, anonRoom: roomName, anonToken: h.rooms.get(roomName).shareToken };
+  const guestWs = { userId: 'guest', anonRoom: roomName, anonToken: h.rooms.get(roomName).shareToken };
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
   assert.equal(h.participants.guest.roomName, roomName);
   h.rooms.delete(roomName);
@@ -498,7 +376,7 @@ test('a guest is refused once their room is recreated under a new token', (t) =>
 test('a guest socket without a token is refused', (t) => {
   const h = createHarness(t);
   h.rooms.set('co1-planning', { users: new Set(), lastActive: Date.now(), votesRevealed: false, facilitatorIds: [], shareToken: undefined });
-  const guestWs = { userId: 'guest', authed: false, anonRoom: 'co1-planning' };
+  const guestWs = { userId: 'guest', anonRoom: 'co1-planning' };
 
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
 
@@ -510,7 +388,7 @@ test('a guest re-sending login with a valid token stays in the room', (t) => {
   const h = createHarness(t);
   const roomName = 'co1-planning';
   joinRoom(h.rooms, roomName, 'host');
-  const guestWs = { userId: 'guest', authed: false, anonRoom: roomName, anonToken: h.rooms.get(roomName).shareToken };
+  const guestWs = { userId: 'guest', anonRoom: roomName, anonToken: h.rooms.get(roomName).shareToken };
 
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
   handleLogin({ ...h, ws: guestWs, userId: 'guest', payload: { name: 'Guest' } });
@@ -599,14 +477,6 @@ test('a facilitator who leaves keeps their co-facilitator in place', (t) => {
   assert.equal(h.participants.carol.role, ROLES.VOTER);
 });
 
-test('a co-facilitator who logs into another room leaves the first room\'s list', (t) => {
-  const { h, room } = coFacilitatorRoom(t, { facilitators: ['alice', 'bob'] });
-  h.participants.bob.ws = wsWith('bob');
-  handleLogin({ ...h, ws: h.participants.bob.ws, userId: 'bob', payload: loginPayload({ name: 'Bob', role: ROLES.VOTER, room: 'retro' }) });
-  assert.deepEqual(room.facilitatorIds, ['alice']);
-  assert.equal(h.participants.bob.roomName, 'co1-retro');
-});
-
 test('a stale facilitator outside room membership loses reveal once the list is normalised', (t) => {
   const { h, roomName } = coFacilitatorRoom(t, { facilitators: ['alice'] });
   h.participants.stale = participant('stale', roomName, { role: ROLES.FACILITATOR });
@@ -621,7 +491,7 @@ test('a stale facilitator outside room membership loses reveal once the list is 
 function guestFacilitatorRoom(t, facilitators = ['guest']) {
   const ctx = coFacilitatorRoom(t, { facilitators: ['alice'], members: ['alice', 'bob'] });
   joinRoom(ctx.h.rooms, ctx.roomName, 'guest', 100);
-  ctx.h.participants.guest = participant('guest', ctx.roomName, { authed: false });
+  ctx.h.participants.guest = participant('guest', ctx.roomName);
   ctx.room.facilitatorIds = [...facilitators];
   normalizeFacilitators(ctx.h.rooms, ctx.h.participants, ctx.roomName);
   return ctx;
@@ -665,8 +535,8 @@ test('the last member facilitator leaving a guest-only room promotes the longest
   ['alice', 'g1', 'g2'].forEach((id) => joinRoom(h.rooms, roomName, id, 100));
   h.rooms.get(roomName).facilitatorIds = ['alice'];
   h.participants.alice = participant('alice', roomName, { role: ROLES.FACILITATOR });
-  h.participants.g1 = participant('g1', roomName, { authed: false });
-  h.participants.g2 = participant('g2', roomName, { authed: false });
+  h.participants.g1 = participant('g1', roomName);
+  h.participants.g2 = participant('g2', roomName);
 
   handleParticipantExit({ userId: 'alice', participants: h.participants, rooms: h.rooms, sendRoomState: h.sendRoomState });
 
@@ -688,7 +558,7 @@ function guestRoom(t, { facilitators = [] } = {}) {
   room.facilitatorIds = ['host'];
   normalizeFacilitators(h.rooms, h.participants, roomName);
   const connect = (userId, payload = {}, now = T0) => {
-    const ws = { userId, authed: false, anonRoom: roomName, anonToken: room.shareToken, closedWith: null };
+    const ws = { userId, anonRoom: roomName, anonToken: room.shareToken, closedWith: null };
     ws.close = (code) => { ws.closedWith = code; };
     handleLogin({ ...h, ws, userId, payload: { name: userId, ...payload }, now });
     return ws;
@@ -870,4 +740,128 @@ test('promote then key-less re-login, repeated, never leaves more than two holds
     connect('g1', {}, T0 + i);
   }
   assert.ok(room.holds.size <= 2, `holds: ${room.holds.size}`);
+});
+
+// --- host key ---
+
+function hostRoom(t) {
+  const h = createHarness(t);
+  const T = Date.now();
+  const { roomKey: roomName, room } = addRoom(h.rooms, 'Sprint', T);
+  const connect = (userId, payload = {}, now = T) => {
+    const ws = { userId, anonRoom: roomName, anonToken: room.shareToken, closedWith: null };
+    ws.close = (code) => { ws.closedWith = code; };
+    handleLogin({ ...h, ws, userId, payload: { name: userId, ...payload }, now });
+    return ws;
+  };
+  const host = (userId, now = T) => connect(userId, { hostKey: room.hostKey }, now);
+  const exit = (userId, now = T) => handleParticipantExit({ ...h, userId, now });
+  const changeRole = (actor, payload, now = T) =>
+    handleChangeRole({ ...h, ws: h.participants[actor].ws, currentUser: h.participants[actor], payload, now });
+  const keySentTo = (userId) =>
+    h.clientMessages.filter((m) => m.userId === userId && m.message.type === 'rejoinKey').at(-1)?.message.payload.key;
+  // Stands in for the sweep that promotes once holds expire.
+  const settle = (now) => normalizeFacilitators(h.rooms, h.participants, roomName, now);
+  return { h, room, roomName, T, connect, host, exit, changeRole, keySentTo, settle };
+}
+
+test('first host login seats Facilitator and claims the room', (t) => {
+  const { h, room, host, keySentTo } = hostRoom(t);
+  assert.equal(room.claimed, false);
+  host('h1');
+  assert.equal(room.claimed, true);
+  assert.deepEqual(room.facilitatorIds, ['h1']);
+  assert.equal(h.participants.h1.role, ROLES.FACILITATOR);
+  assert.equal(room.hostGuestKey, keySentTo('h1'));
+  assert.equal(room.guestKeys.get(room.hostGuestKey), 'h1');
+
+  const late = hostRoom(t);
+  late.connect('g1');
+  assert.equal(late.room.claimed, true);
+  late.host('h1');
+  assert.deepEqual(late.room.facilitatorIds, ['g1', 'h1']);
+  assert.equal(late.h.participants.h1.role, ROLES.FACILITATOR);
+});
+
+test('host key on a live host takes over the seat', (t) => {
+  const { h, room, host, connect, keySentTo } = hostRoom(t);
+  const oldWs = host('h1');
+  const key = room.hostGuestKey;
+  connect('g1');
+  host('h2');
+  assert.equal(oldWs.replaced, true);
+  assert.equal(oldWs.closedWith, 4000);
+  assert.ok(h.clientMessages.some((m) => m.userId === 'h1' && m.message.type === 'replaced'));
+  assert.deepEqual(room.facilitatorIds, ['h2']);
+  assert.equal(h.participants.h1, undefined);
+  assert.equal(h.participants.h2.role, ROLES.FACILITATOR);
+  assert.equal(room.hostGuestKey, key);
+  assert.equal(keySentTo('h2'), key);
+});
+
+test('host key during own hold restores Facilitator', (t) => {
+  const { h, room, T, host, connect, exit } = hostRoom(t);
+  host('h1');
+  const key = room.hostGuestKey;
+  connect('g1');
+  exit('h1');
+  assert.deepEqual(room.facilitatorIds, []);
+  host('h2', T + 1000);
+  assert.deepEqual(room.facilitatorIds, ['h2']);
+  assert.equal(h.participants.h2.role, ROLES.FACILITATOR);
+  assert.equal(h.participants.g1.role, ROLES.VOTER);
+  assert.equal(room.hostGuestKey, key);
+  assert.equal(room.holds.size, 0);
+});
+
+test('host reclaim after hold expiry respects the cap', (t) => {
+  const full = hostRoom(t);
+  full.host('h1');
+  full.connect('g1');
+  full.connect('g2');
+  full.exit('h1');
+  const later = full.T + 120001;
+  full.settle(later);
+  assert.deepEqual(full.room.facilitatorIds, ['g1']);
+  full.changeRole('g1', { targetUserId: 'g2', newRole: ROLES.FACILITATOR }, later);
+  assert.deepEqual(full.room.facilitatorIds, ['g1', 'g2']);
+  full.host('h2', later + 1);
+  assert.equal(full.h.participants.h2.role, ROLES.VOTER);
+  assert.deepEqual(full.room.facilitatorIds, ['g1', 'g2']);
+
+  const open = hostRoom(t);
+  open.host('h1');
+  open.connect('g1');
+  open.exit('h1');
+  open.settle(open.T + 120001);
+  assert.deepEqual(open.room.facilitatorIds, ['g1']);
+  open.host('h2', open.T + 120002);
+  assert.equal(open.h.participants.h2.role, ROLES.FACILITATOR);
+  assert.deepEqual(open.room.facilitatorIds, ['g1', 'h2']);
+});
+
+test('promotion refused while a hold reserves the cap', (t) => {
+  const { h, room, T, host, connect, exit, changeRole } = hostRoom(t);
+  host('h1');
+  connect('g1');
+  changeRole('h1', { targetUserId: 'g1', newRole: ROLES.FACILITATOR });
+  connect('g2');
+  exit('h1');
+  assert.deepEqual(room.facilitatorIds, ['g1']);
+  changeRole('g1', { targetUserId: 'g2', newRole: ROLES.FACILITATOR }, T + 1000);
+  assert.equal(h.clientMessages.at(-1).message.payload.message, 'A room can have at most two facilitators.');
+  assert.deepEqual(room.facilitatorIds, ['g1']);
+  assert.equal(h.participants.g2.role, ROLES.VOTER);
+});
+
+test('wrong host key joins as a plain Voter', (t) => {
+  const { h, room, host, connect, keySentTo } = hostRoom(t);
+  host('h1');
+  const key = room.hostGuestKey;
+  connect('x', { hostKey: 'f'.repeat(32) });
+  assert.equal(h.participants.x.role, ROLES.VOTER);
+  assert.deepEqual(room.facilitatorIds, ['h1']);
+  assert.equal(room.hostGuestKey, key);
+  assert.equal(key, keySentTo('h1'));
+  assert.notEqual(keySentTo('x'), key);
 });
