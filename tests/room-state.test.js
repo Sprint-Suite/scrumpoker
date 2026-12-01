@@ -101,6 +101,21 @@ test('touchRoom refreshes activity and keeps a claimed room alive', () => {
   assert.equal(touchRoom(rooms, 'missing'), null);
 });
 
+test('touchRoom and leaveRoom leave an expired room expired', () => {
+  const rooms = new Map();
+  const room = joinRoom(rooms, 'stale', 'alice', 100);
+  joinRoom(rooms, 'stale', 'bob', 100);
+  room.claimed = true;
+  const late = 100 + ROOM_IDLE_MS + 1;
+
+  touchRoom(rooms, 'stale', late);
+  assert.equal(room.lastActive, 100);
+  leaveRoom(rooms, 'stale', 'alice', late);
+  assert.equal(room.lastActive, 100);
+  assert.deepEqual([...room.users], ['bob']);
+  assert.equal(isRoomExpired(room, late), true);
+});
+
 test('getRoomParticipants filters by room and strips sockets', () => {
   const participants = {
     alice: participant('alice', 'alpha', { vote: '5' }),

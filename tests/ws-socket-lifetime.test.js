@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { ROOM_IDLE_MS } = require('../lib/roomState');
 const { closed, connect, createRoomFor, inbox, joinAs, startServer, until } = require('./helpers/ws-harness');
 
 const ended = (m) => m.type === 'sessionEnded';
@@ -71,4 +72,20 @@ test('a login refused because the room expired closes the socket', async (t) => 
   ws.send(JSON.stringify({ type: 'login', payload: { name: 'Late' } }));
   await box.next((m) => m.type === 'error');
   assert.equal(await closing, 1000);
+});
+
+test('a disconnect after the idle deadline closes the room instead of reviving it', async (t) => {
+  let clock = 1_000_000;
+  const s = await startServer(t, { now: () => clock, limits: { roomSweepMs: 3_600_000 } });
+  const { shareToken, hostKey } = createRoomFor(s, 'Planning', clock);
+  const host = await joinAs(s.port, shareToken, { name: 'Host', hostKey });
+  const guest = await joinAs(s.port, shareToken, { name: 'Guest' });
+  const guestClosing = closedWithin(guest.ws);
+  clock += ROOM_IDLE_MS + 1;
+  host.ws.close();
+  await until(() => !s.wsServer.participants[host.id]);
+  assert.equal((await connect(s.port, { token: shareToken })).status, 401);
+  assert.equal(s.rooms.size, 0);
+  assert.equal(await guestClosing, 1000);
+  assert.ok(guest.ws.received.some(ended));
 });

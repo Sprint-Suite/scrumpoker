@@ -158,3 +158,16 @@ test('startHeartbeat sweeps on the interval until stopped', async () => {
 test('the heartbeat interval is well inside a proxy idle timeout', () => {
   assert.ok(HEARTBEAT_INTERVAL_MS <= 30_000, 'must beat a 60s proxy idle timeout with room to spare');
 });
+
+test('the heartbeat does not revive a room already past its idle deadline', () => {
+  const rooms = new Map();
+  joinRoom(rooms, 'alpha', 'alice', 0).claimed = true;
+  const ws = fakeSocket();
+  trackSocket(ws);
+  const participants = { alice: participant(ws, 'alpha') };
+
+  sweepHeartbeat({ sockets: [ws], participants, rooms, now: ROOM_IDLE_MS + 1 });
+
+  assert.equal(rooms.get('alpha').lastActive, 0);
+  assert.equal(isRoomExpired(rooms.get('alpha'), ROOM_IDLE_MS + 1), true);
+});
