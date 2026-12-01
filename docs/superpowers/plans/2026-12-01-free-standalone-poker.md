@@ -153,7 +153,7 @@
     - `promotion refused while a hold reserves the cap`: 1 seated plus 1 unexpired hold, then `changeRole` to Facilitator → error `'A room can have at most two facilitators.'`.
     - `wrong host key joins as a plain Voter`.
   - `ws-schema`:
-    - `login rejects role and room are ignored-or-stripped, accepts hostKey hex32, rejects hostKey 'x'`. Use zod's default strip behaviour, and assert `data` has no `role`.
+    - `login strips role and room, accepts a 32-hex hostKey, rejects hostKey 'x'`: zod's default strip, so assert `data` has no `role` or `room`.
 - [ ] **Step 2:** Run `node --test tests/guest-seats.test.js tests/ws-handlers.test.js tests/ws-schema.test.js`. Expected: FAIL.
 - [ ] **Step 3:** Implement. `ws-handlers.test.js` member-path tests (`admitMember`, company rooms) are deleted with `admitMember`.
 - [ ] **Step 4:** Run `npm test`. Expected: PASS, except `upgrade-auth`, `ws-server-upgrade` and `return-to-suite`, which Task 6 handles. Note which ones fail.
