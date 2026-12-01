@@ -203,8 +203,8 @@
         const errorMessage = payload?.message || 'Something went wrong.';
         console.error('Server error:', errorMessage);
         if (/closed|invalid|expired/i.test(errorMessage)) {
-            backToJoin(errorMessage, { forgetKey: true });
-            return;
+            ended = true;
+            return backToJoin(errorMessage, { forgetKey: true });
         }
         renderParticipantsList();
         if (!controls.handleError(errorMessage)) showVoteError(errorMessage);

@@ -167,3 +167,32 @@ test('a 4000 close without the replaced message is terminal and does not reconne
     await Promise.all([member.context.close(), guest.context.close()]);
   }
 });
+
+// Wraps the (routed) WebSocket so a test can wait until the page's close handler has run.
+function countHandledCloses(page) {
+  return page.evaluate(() => {
+    const Routed = window.WebSocket;
+    window.closesHandled = 0;
+    window.WebSocket = class extends Routed {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('close', () => setTimeout(() => { window.closesHandled += 1; }, 0));
+      }
+    };
+  });
+}
+
+test('a closed-room refusal followed by the server close keeps the closed-room message', async ({ page }) => {
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    ws.onMessage(() => {
+      ws.send(JSON.stringify({ type: 'error', payload: { message: 'This room has closed or the link is invalid.' } }));
+      ws.close({ code: 1000 });
+    });
+  });
+  await page.goto(`/join?token=${'c'.repeat(32)}`);
+  await countHandledCloses(page);
+  await page.fill('#join-name-input', 'Guest');
+  await page.click('#join-button');
+  await expect.poll(() => page.evaluate(() => window.closesHandled)).toBe(1);
+  await expect(page.locator('#join-error')).toHaveText('This room has closed or the link is invalid.');
+});
