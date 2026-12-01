@@ -13,7 +13,7 @@
 - Added WebSocket safety limits:
   - `maxPayload: 64 * 1024`
   - `perMessageDeflate: false`
-- Removed private IP references from frontend comments (`public/js/app.js`).
+- Removed private IP references from frontend comments.
 
 ## How it works
 
@@ -56,6 +56,8 @@ because the Turnstile check accepts that one hostname only.
     # TLS directives for this name from certbot / your CA.
 
     Redirect permanent / https://sprintpoker.uk/
+    # No backend here, so this is the only HSTS header on the response.
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
     LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
     CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
 </VirtualHost>
@@ -76,15 +78,17 @@ because the Turnstile check accepts that one hostname only.
 The app sets every security header itself: CSP, HSTS, `X-Content-Type-Options`,
 `X-Frame-Options`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`,
 `Permissions-Policy` and `Referrer-Policy`. Do not add a `Header` rule for any of
-them. On a proxied response `Header always set` adds a second copy instead of
+them in the app vhost. On a proxied response `Header always set` adds a second copy instead of
 replacing the app's, and the browser then ignores the doubled COOP and CORP
 values. `Referrer-Policy` is per page (`strict-origin-when-cross-origin` on the
 splash page, where Turnstile needs the origin referrer, and `no-referrer`
 everywhere else), and the CSP allows `https://challenges.cloudflare.com`; an
-edge rule would break both. Runbook step D4 counts each header on a live
+edge rule would break both. The redirect-only alias vhosts on 443 set HSTS
+themselves, since nothing behind them does. Runbook step D6 counts each header on a live
 response.
 
-Required Apache modules: `proxy`, `proxy_http`, `proxy_wstunnel` and `alias`.
+Required Apache modules: `proxy`, `proxy_http`, `proxy_wstunnel`, `alias` and
+`headers`.
 Enabling them, disabling Debian's query-logging catch-all, and probing the logs
 before the app restarts are covered step by step in the
 [deploy runbook](docs/deployment.md#deploy-runbook).
@@ -130,4 +134,4 @@ This project is provided under a custom free-use license.
 - Copying, redistribution, modification, and resale are prohibited.
 - The software is provided "as is" with no warranty or liability.
 - Full legal text: `LICENSE`
-- In-app license page: `/license` (also available at `/licence`)
+- In-app: the licence opens as a popup; `/license` and `/licence` redirect to the Hub's licence page.

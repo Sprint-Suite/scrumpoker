@@ -148,7 +148,7 @@ so the reverse proxy is the sole way in.
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `PORT` | no | Listen port on `127.0.0.1`. The code default is `3005` when unset; production sets `PORT=3000` to match the vhost. The Apache `ProxyPass` target must match. |
+| `PORT` | no | Listen port on `127.0.0.1`. Default `3000`. The Apache `ProxyPass` target must match. |
 | `TURNSTILE_SITE_KEY` | yes | Cloudflare Turnstile site key served to the splash page. Startup fails without it. |
 | `TURNSTILE_SECRET_KEY` | yes | Turnstile secret used for server-side verification. Startup fails without it. |
 | `TURNSTILE_EXPECTED_HOSTNAME` | no | Hostname the Turnstile token must have been issued for. Default `sprintpoker.uk`. |
@@ -161,6 +161,10 @@ The app no longer reads the `HUB_*` variables, `COOKIE_DOMAIN`,
 `APP_SESSIONS_DB`, `APP_NAME` or `APP_BASE_URL`. Delete them from the production
 env file.
 
+Do not remove `HUB_API_KEY_POKER` from the **Hub's** env file: `suite/hub/config.js`
+still `required()`s it, so the Hub would refuse to start. Drop it there only after
+the Hub stops requiring it (a Hub-side follow-up).
+
 Rooms live only in process memory, so a restart ends every live room. Restart
 between sessions.
 
@@ -168,36 +172,37 @@ between sessions.
 
 Run these in order, one command at a time, in the same terminal on the
 production box (`ssh ionos`). Confirm each result before the next step. The old
-app keeps serving until step D1.
+app, with its old code and static files, keeps serving untouched until step D1.
+This refines the agreed order: the pull and `npm ci` move from A to the start of
+D, because `public/` is served from disk and an early pull would put the new
+front end in front of the old server for the whole Apache window.
 
-### A. App prep (old app keeps running)
+### A. Env prep (old app keeps running)
 
-1. Pull the merged `main`:
+1. Check that `sprintpoker.uk` is not proxied through Cloudflare (orange cloud).
+   The app trusts one proxy hop (`trust proxy 1`); behind Cloudflare that hop is
+   Apache's peer, a Cloudflare edge IP, so every visitor would share a few
+   addresses and the per-IP room cap would collapse. Expected output: only
+   `194.164.124.172`:
 
    ```bash
-   git -C /var/www/scrumpoker pull --ff-only origin main
+   dig +short sprintpoker.uk A
    ```
 
-2. Install production dependencies:
-
-   ```bash
-   npm ci --omit=dev --prefix /var/www/scrumpoker
-   ```
-
-3. Discover the env file the unit reads. Look for the `EnvironmentFile=` line;
+2. Discover the env file the unit reads. Look for the `EnvironmentFile=` line;
    that path is the env file for the rest of this runbook:
 
    ```bash
    systemctl cat scrumpoker
    ```
 
-4. Edit that file (manual). Set `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and
+3. Edit that file (manual). Set `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and
    `PORT=3000`, and delete the removed variables listed under Environment. Keys come
    from the Cloudflare dashboard: create a Turnstile widget for hostname
    `sprintpoker.uk` first.
 
-5. Check each key on its own without printing values. Each command must print `1`.
-   Use the path from step 3 as `ENVFILE`:
+4. Check each key on its own without printing values. Each command must print `1`.
+   Use the path from step 2 as `ENVFILE`:
 
    ```bash
    sudo grep -c '^TURNSTILE_SITE_KEY=..*' ENVFILE
@@ -271,7 +276,7 @@ word.
    `X-Content-Type-Options`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
    `Cross-Origin-Resource-Policy`, `Permissions-Policy`, `Referrer-Policy` or
    `Content-Security-Policy`. The app sends all of them, and an edge copy turns
-   into a second header that silently disables COOP and CORP (step D4 checks).
+   into a second header that silently disables COOP and CORP (step D6 checks).
 
    Apache appends the peer address to any client `X-Forwarded-For`, and the app
    trusts only the last entry (`trust proxy 1`). Do not add `ProxyAddHeaders Off`
@@ -288,12 +293,14 @@ word.
 
    ```apache
    Redirect permanent / https://sprintpoker.uk/
+   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
    LogFormat "%h %l %u %t \"%m %U %H\" %>s %b \"%{User-Agent}i\"" nologquery
    CustomLog ${APACHE_LOG_DIR}/sprintpoker-access.log nologquery
    ```
 
    `Redirect` keeps the path and query, so old `/join?token=...` links still work,
-   and the query-free `CustomLog` keeps those tokens out of the log. Then the app
+   and the query-free `CustomLog` keeps those tokens out of the log. These vhosts
+   have no backend, so the HSTS line here is the only copy. Then the app
    must be proxied from one file only. Expected output: that single path:
 
    ```bash
@@ -303,7 +310,7 @@ word.
 5. Enable the modules:
 
    ```bash
-   sudo a2enmod proxy proxy_http proxy_wstunnel alias
+   sudo a2enmod proxy proxy_http proxy_wstunnel alias headers
    ```
 
 6. Test, then reload:
@@ -316,7 +323,13 @@ word.
    sudo systemctl reload apache2
    ```
 
-7. Check each redirect. Every command must print
+7. Prove certificate renewal still works through the redirects:
+
+   ```bash
+   sudo certbot renew --dry-run
+   ```
+
+8. Check each redirect. Every command must print
    `301 https://sprintpoker.uk/r-check?x=1`:
 
    ```bash
@@ -388,19 +401,31 @@ word.
 
 ### D. Cutover
 
-1. Restart the app:
+1. Pull the merged `main`:
+
+   ```bash
+   git -C /var/www/scrumpoker pull --ff-only origin main
+   ```
+
+2. Install production dependencies:
+
+   ```bash
+   npm ci --omit=dev --prefix /var/www/scrumpoker
+   ```
+
+3. Restart the app straight away:
 
    ```bash
    sudo systemctl restart scrumpoker
    ```
 
-2. Check the service:
+4. Check the service:
 
    ```bash
    sudo systemctl status scrumpoker --no-pager
    ```
 
-3. Loopback health. The app refuses to start without both Turnstile keys, so a
+5. Loopback health. The app refuses to start without both Turnstile keys, so a
    healthy answer also proves they were read. The app listens on `127.0.0.1` only;
    `http://194.164.124.172:3000/health` from another machine must refuse the
    connection:
@@ -409,7 +434,7 @@ word.
    curl -fsS -w '\n' http://127.0.0.1:3000/health
    ```
 
-4. Count each security header on a live response. The app owns them, so each
+6. Count each security header on a live response. The app owns them, so each
    command must print `1`. A `2` means an edge `Header` rule is still adding a
    copy (go back to B3); a `0` means the header is missing:
 
@@ -437,11 +462,12 @@ word.
    curl -sS -D - -o /dev/null https://sprintpoker.uk/join | grep -ci '^permissions-policy:'
    ```
 
-5. Manual browser check, no command: open `https://sprintpoker.uk/`, complete the
-   real Turnstile challenge and create a room. Automated tests stub the
-   verification and cannot prove this.
+7. Manual browser check, no command: open `https://sprintpoker.uk/`, complete the
+   real Turnstile challenge and create a room. The e2e suite uses Cloudflare's
+   always-pass test keys against the real siteverify endpoint, so it proves the
+   wiring but not the production keys or hostname.
 
-6. Only then deploy the Hub tile, which publishes the link.
+8. Only then deploy the Hub tile, which publishes the link.
 
 Service logs need sudo:
 
