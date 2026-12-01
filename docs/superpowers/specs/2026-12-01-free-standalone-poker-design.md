@@ -72,6 +72,7 @@ unmerged.
   under "Room and host-key lifecycle" below. Read [[guest-rejoin-key-invariants]]
   before touching the seat code.
 - Everyone is now a guest: `ws.authed` and `admitMember` go away.
+- Cloudflare's Turnstile script runs in the splash origin and is trusted with everything that origin holds, including stored host keys; accepted as the cost of the chosen bot check. Future hardening: carry hostKey in an HttpOnly, SameSite=Strict, Path=/ws cookie.
 
 **Room and host-key lifecycle** (rules a builder must not guess)
 - `hostKey` is its own room field (`room.hostKey`), compared in constant time. It
