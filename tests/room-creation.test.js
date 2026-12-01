@@ -145,9 +145,10 @@ test('stale IPs swept on schedule free the cap for new ones', () => {
 test('readPerIpPerHour defaults to 10 and reads a positive integer', () => {
   assert.equal(readPerIpPerHour({}), 10);
   assert.equal(readPerIpPerHour({ ROOM_CREATE_PER_IP_PER_HOUR: '1000' }), 1000);
+  assert.equal(readPerIpPerHour({ ROOM_CREATE_PER_IP_PER_HOUR: '10000' }), 10000);
 });
 
-for (const bad of ['0', '-1', '1.5', 'abc', '10x']) {
+for (const bad of ['0', '-1', '1.5', 'abc', '10x', '10001']) {
   test(`readPerIpPerHour rejects ${bad}`, () => {
     assert.throws(() => readPerIpPerHour({ ROOM_CREATE_PER_IP_PER_HOUR: bad }), /ROOM_CREATE_PER_IP_PER_HOUR/);
   });

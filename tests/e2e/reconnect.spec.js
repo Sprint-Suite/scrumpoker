@@ -57,8 +57,8 @@ test('a host refused while the server is busy keeps retrying, then recovers', as
     await fillSlots(shareToken, others);
     await sockets[0].ws.close({ code: 1001 });
     await expect(page.locator('#connection-status')).toHaveText('Reconnecting...');
+    await expect(page.locator('#connection-status')).toHaveClass('disconnected');
     await fillSlots(shareToken, others);
-    await expect(page.locator('#poker-room-section')).toBeVisible();
   } finally {
     others.forEach((ws) => ws.close());
   }

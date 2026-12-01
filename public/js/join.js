@@ -264,13 +264,18 @@
         votingCardsContainer.innerHTML = '';
         votingCardsContainer.appendChild(observerMessage);
 
+        const isObserver = currentUser?.role === 'Observer';
+        observerMessage.classList.toggle('hidden', !isObserver);
+        votingCardsContainer.classList.toggle('is-disabled', isObserver);
+
         fibonacciVotes.forEach(value => {
+            const locked = votesRevealed || isObserver;
             const cardButton = cardDeck.createVotingCard({
                 document,
                 value,
                 selected: currentUser?.vote === value,
-                disabled: votesRevealed,
-                onClick: votesRevealed ? null : handleVote
+                disabled: locked,
+                onClick: locked ? null : handleVote
             });
             votingCardsContainer.appendChild(cardButton);
         });

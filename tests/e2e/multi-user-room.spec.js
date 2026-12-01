@@ -16,7 +16,8 @@ test('facilitator, voter, and observer room state stays synchronized', async ({ 
     await expect(facilitator.locator('#user-greeting')).toHaveText('Joined as Alice');
     await facilitator.locator('.participant-row').filter({ hasText: 'Carol' })
       .locator('.participant-role-select').selectOption('Observer');
-    await expect(observer.locator('.participant-role', { hasText: '(Observer)' })).toHaveCount(1);
+    await expect(observer.locator('#observer-message')).toBeVisible();
+    await expect(observer.locator('button.vote-card[data-value="8"]')).toBeDisabled();
 
     await expect(facilitator.locator('#invite-menu-button')).toBeVisible();
     await expect(facilitator.locator('#end-session-button')).toBeVisible();
@@ -95,6 +96,7 @@ test('facilitator, voter, and observer room state stays synchronized', async ({ 
 
     await expect(observer.locator('.participant-row').filter({ has: observer.locator('.is-current-user') })
       .locator('.participant-role')).toHaveText('(Voter)');
+    await expect(observer.locator('#observer-message')).toBeHidden();
     await expect(observer.locator('button.vote-card[data-value="?"]')).toBeEnabled();
 
     await observer.locator('button.vote-card[data-value="?"]').click();
