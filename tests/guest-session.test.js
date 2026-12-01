@@ -51,12 +51,56 @@ test("saveHost/loadHostKey round-trip", () => {
   assert.equal(loadHostKey(storage, "t1"), KEY);
 });
 
-test("loadHostKey for another token is null", () => {
+test("loadHostKey for an unknown token is null", () => {
+  const storage = stubStorage();
+  saveHost(storage, { token: "t1", hostKey: KEY });
+  assert.equal(loadHostKey(storage, "t3"), null);
+});
+
+test("creating a second room keeps the first room's host key", () => {
   const storage = stubStorage();
   saveHost(storage, { token: "t1", hostKey: KEY });
   saveHost(storage, { token: "t2", hostKey: "b".repeat(32) });
+  assert.equal(loadHostKey(storage, "t1"), KEY);
+  assert.equal(loadHostKey(storage, "t2"), "b".repeat(32));
+});
+
+test("only the 5 most recent rooms are kept, oldest evicted", () => {
+  const storage = stubStorage();
+  for (let i = 1; i <= 6; i++) saveHost(storage, { token: `t${i}`, hostKey: `k${i}` });
   assert.equal(loadHostKey(storage, "t1"), null);
-  assert.equal(loadHostKey(storage, "t3"), null);
+  for (let i = 2; i <= 6; i++) assert.equal(loadHostKey(storage, `t${i}`), `k${i}`);
+  assert.equal(JSON.parse(storage.getItem("scrumPokerHost")).length, 5);
+});
+
+test("saving a room again moves it to newest instead of duplicating it", () => {
+  const storage = stubStorage();
+  for (let i = 1; i <= 5; i++) saveHost(storage, { token: `t${i}`, hostKey: `k${i}` });
+  saveHost(storage, { token: "t1", hostKey: "k1" });
+  saveHost(storage, { token: "t6", hostKey: "k6" });
+  assert.equal(loadHostKey(storage, "t1"), "k1");
+  assert.equal(loadHostKey(storage, "t2"), null);
+  assert.equal(JSON.parse(storage.getItem("scrumPokerHost")).length, 5);
+});
+
+test("an old single-entry host record still loads and survives the next save", () => {
+  const storage = stubStorage();
+  storage.setItem("scrumPokerHost", JSON.stringify({ token: "old", hostKey: KEY }));
+  assert.equal(loadHostKey(storage, "old"), KEY);
+  saveHost(storage, { token: "new", hostKey: "b".repeat(32) });
+  assert.equal(loadHostKey(storage, "old"), KEY);
+  assert.equal(loadHostKey(storage, "new"), "b".repeat(32));
+});
+
+test("a corrupt host record is ignored and replaced on the next save", () => {
+  const storage = stubStorage();
+  storage.setItem("scrumPokerHost", "{not json");
+  assert.equal(loadHostKey(storage, "t1"), null);
+  assert.equal(saveHost(storage, { token: "t1", hostKey: KEY }), true);
+  assert.equal(loadHostKey(storage, "t1"), KEY);
+  storage.setItem("scrumPokerHost", JSON.stringify([null, 7, { token: "t2" }, { token: "t3", hostKey: KEY }]));
+  assert.equal(loadHostKey(storage, "t2"), null);
+  assert.equal(loadHostKey(storage, "t3"), KEY);
 });
 
 test("storage throwing → null, no exception", () => {

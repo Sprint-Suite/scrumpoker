@@ -52,6 +52,23 @@ test('host reopens the room in a fresh tab of the same context and is Facilitato
   await expectFacilitator(reopened);
 });
 
+test('host of two rooms reopens the first in a fresh tab and is Facilitator', async ({ context }) => {
+  const first = await context.newPage();
+  const { inviteUrl } = await createRoom(first, { room: 'Room A' });
+  await expectFacilitator(first);
+  await first.close();
+  const second = await context.newPage();
+  await createRoom(second, { room: 'Room B' });
+  await expectFacilitator(second);
+
+  const reopened = await context.newPage();
+  await reopened.goto(inviteUrl);
+  await reopened.fill('#join-name-input', 'Host');
+  await reopened.click('#join-button');
+  await expect(reopened.locator('#room-display')).toContainText('Room A');
+  await expectFacilitator(reopened);
+});
+
 test('invite link from Share joins a second browser as Voter', async ({ page, context, browser }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await createRoom(page);

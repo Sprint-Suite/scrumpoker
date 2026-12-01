@@ -2,6 +2,7 @@
     const STORAGE_KEY = 'scrumPokerGuest';
     const HOST_KEY = 'scrumPokerHost';
     const PROBE_KEY = 'scrumPokerProbe';
+    const MAX_HOST_ROOMS = 5;
 
     // Reading the storage global itself throws when site storage is blocked.
     function safeStorage(name) {
@@ -38,11 +39,27 @@
         } catch { /* storage unavailable */ }
     }
 
-    // One room only: creating a new room replaces the previous host entry.
+    function isHostEntry(entry) {
+        return Boolean(entry) && typeof entry.token === 'string' && typeof entry.hostKey === 'string' && entry.hostKey !== '';
+    }
+
+    // Oldest first. An older release stored a single {token, hostKey} object.
+    function readHosts(storage) {
+        try {
+            const stored = JSON.parse(storage.getItem(HOST_KEY));
+            return (Array.isArray(stored) ? stored : [stored]).filter(isHostEntry);
+        } catch {
+            return [];
+        }
+    }
+
+    // Keeps the most recent rooms only.
     // Returns false when the write failed: a refresh then loses the host role.
     function saveHost(storage, { token, hostKey }) {
         try {
-            storage.setItem(HOST_KEY, JSON.stringify({ token, hostKey }));
+            const hosts = readHosts(storage).filter((entry) => entry.token !== token);
+            hosts.push({ token, hostKey });
+            storage.setItem(HOST_KEY, JSON.stringify(hosts.slice(-MAX_HOST_ROOMS)));
             return true;
         } catch {
             return false;
@@ -60,13 +77,8 @@
     }
 
     function loadHostKey(storage, token) {
-        try {
-            const entry = JSON.parse(storage.getItem(HOST_KEY));
-            if (!entry || entry.token !== token || !entry.hostKey) return null;
-            return entry.hostKey;
-        } catch {
-            return null;
-        }
+        const entry = readHosts(storage).find((host) => host.token === token);
+        return entry ? entry.hostKey : null;
     }
 
     // Measured with a monotonic clock: the wall clock can jump.
