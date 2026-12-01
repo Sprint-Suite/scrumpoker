@@ -102,7 +102,7 @@ test('hostKey travels only in the login frame body, never in a URL', async ({ pa
   });
 
   await createRoom(page);
-  const hostKey = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).hostKey);
+  const hostKey = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).at(-1).hostKey);
   expect(hostKey).toMatch(/^[0-9a-f]{32}$/);
   expect(page.url()).not.toContain(hostKey);
   expect(page.url()).toMatch(/\/join\?token=[0-9a-f]{32}$/);
@@ -172,7 +172,7 @@ test('sessionStorage blocked: no notice; the join page asks for a name and the h
   await page.waitForURL(/\/join\?token=[0-9a-f]{32}$/);
   await joinByName(page);
   await expectFacilitator(page);
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).hostKey);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('scrumPokerHost')).at(-1).hostKey);
   expect(loginKeys[0]).toBe(stored);
 });
 
