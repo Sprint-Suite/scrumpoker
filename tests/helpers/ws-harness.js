@@ -7,19 +7,12 @@ const { addRoom } = require('../../lib/roomState');
 const { createWsServer } = require('../../lib/wsServer');
 
 const silent = { info() {}, warn() {}, error() {} };
-const SESSION = { entitled: true, userId: 'hub-u1', teams: [], company: { id: 'co1', name: 'Acme' } };
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((r) => { resolve = r; });
-  return { promise, resolve };
-}
-
-// verifySession refuses by default, so sockets are admitted by share token as guests.
-async function startServer(t, { limits = {}, verifySession = async () => null, now, logger = silent } = {}) {
+// Sockets are admitted only by a room's share token.
+async function startServer(t, { limits = {}, now, logger = silent } = {}) {
   const server = http.createServer();
   const rooms = new Map();
-  const wsServer = createWsServer({ server, rooms, auth: { verifySession }, logger, limits, now });
+  const wsServer = createWsServer({ server, rooms, logger, limits, now });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     wsServer.stop();
@@ -29,8 +22,8 @@ async function startServer(t, { limits = {}, verifySession = async () => null, n
   return { port: server.address().port, wsServer, rooms };
 }
 
-function createRoomFor(server, displayName = 'Planning') {
-  const { room } = addRoom(server.rooms, displayName);
+function createRoomFor(server, displayName = 'Planning', now) {
+  const { room } = addRoom(server.rooms, displayName, now);
   return { shareToken: room.shareToken, hostKey: room.hostKey };
 }
 
@@ -95,11 +88,9 @@ async function joinAs(port, token, payload) {
 }
 
 module.exports = {
-  SESSION,
   closed,
   connect,
   createRoomFor,
-  deferred,
   inbox,
   joinAs,
   silent,

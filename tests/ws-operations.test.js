@@ -1,8 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const net = require('node:net');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
@@ -59,23 +57,19 @@ async function stopProcess(child) {
   });
 }
 
-async function startServerProcess(t) {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scrumpoker-test-'));
-  const dbPath = path.join(tempDir, 'poker-sessions.db');
+const TURNSTILE_ENV = { TURNSTILE_SITE_KEY: 'test-site-key', TURNSTILE_SECRET_KEY: 'test-secret' };
 
-  const port = await getFreePort();
-  const child = spawn(process.execPath, ['server.js'], {
+function spawnServer(env) {
+  return spawn(process.execPath, ['server.js'], {
     cwd: repoRoot,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      PORT: String(port),
-      HUB_BASE_URL: 'https://hub.test',
-      HUB_API_KEY: 'test-hub-key',
-      APP_SESSIONS_DB: dbPath
-    },
+    env: { ...process.env, NODE_ENV: 'test', ...env },
     stdio: ['ignore', 'pipe', 'pipe']
   });
+}
+
+async function startServerProcess(t) {
+  const port = await getFreePort();
+  const child = spawnServer({ PORT: String(port), ...TURNSTILE_ENV });
 
   let output = '';
   child.stdout.on('data', (chunk) => {
@@ -85,10 +79,7 @@ async function startServerProcess(t) {
     output += chunk.toString();
   });
 
-  t.after(async () => {
-    await stopProcess(child);
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  });
+  t.after(() => stopProcess(child));
 
   await waitForHealth(port, () => output);
   return { port };
@@ -198,6 +189,16 @@ test('health endpoint reports a running app', async (t) => {
   assert.equal(typeof body.uptime, 'number');
   assert.equal(body.rooms, 0);
 });
+
+for (const missing of Object.keys(TURNSTILE_ENV)) {
+  test(`server refuses to start without ${missing}`, async (t) => {
+    const env = { PORT: String(await getFreePort()), ...TURNSTILE_ENV, [missing]: '' };
+    const child = spawnServer(env);
+    t.after(() => stopProcess(child));
+    const code = await new Promise((resolve) => child.once('exit', resolve));
+    assert.notEqual(code, 0);
+  });
+}
 
 test('admin routes are removed (404)', async (t) => {
   const { port } = await startServerProcess(t);
@@ -402,15 +403,15 @@ test('facilitator can end a room session for every participant', async (t) => {
   assert.equal(await bobClosed, 1000);
 });
 
-test('expired room is refused at login before the sweep runs', async (t) => {
+test('a room that expires after the socket opens is refused at login before the sweep runs', async (t) => {
   const clock = { now: 1_000_000 };
   const server = await harness.startServer(t, { now: () => clock.now, limits: { roomSweepMs: 3_600_000 } });
   const { shareToken, hostKey } = harness.createRoomFor(server);
   const [room] = server.rooms.values();
   room.createdAt = clock.now;
-  clock.now += 600_001;
   const { ws } = await harness.connect(server.port, { token: shareToken });
   const box = harness.inbox(ws);
+  clock.now += 600_001;
   ws.send(JSON.stringify({ type: 'login', payload: { name: 'Late', hostKey } }));
   const error = await box.next((m) => m.type === 'error');
   assert.equal(error.payload.message, 'This room has closed or the link is invalid.');

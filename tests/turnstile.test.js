@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTurnstileVerifier } = require('../lib/turnstile');
+const { createTurnstileVerifier, readTurnstileConfig } = require('../lib/turnstile');
 
 const HOST = 'sprintpoker.uk';
 
@@ -76,3 +76,20 @@ test('200 null body -> unavailable', async () => {
   const verify = make(reply(null));
   assert.deepEqual(await verify('tok', '1.2.3.4'), { ok: false, reason: 'unavailable' });
 });
+
+test('readTurnstileConfig defaults the expected hostname to sprintpoker.uk', () => {
+  const config = readTurnstileConfig({ TURNSTILE_SITE_KEY: 'site', TURNSTILE_SECRET_KEY: 'secret' });
+  assert.deepEqual(config, { siteKey: 'site', secret: 'secret', expectedHostname: 'sprintpoker.uk' });
+});
+
+test('readTurnstileConfig takes TURNSTILE_EXPECTED_HOSTNAME when set', () => {
+  const env = { TURNSTILE_SITE_KEY: 's', TURNSTILE_SECRET_KEY: 'x', TURNSTILE_EXPECTED_HOSTNAME: 'staging.example' };
+  assert.equal(readTurnstileConfig(env).expectedHostname, 'staging.example');
+});
+
+for (const missing of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY']) {
+  test(`readTurnstileConfig throws without ${missing}`, () => {
+    const env = { TURNSTILE_SITE_KEY: 'site', TURNSTILE_SECRET_KEY: 'secret', [missing]: '' };
+    assert.throws(() => readTurnstileConfig(env), new RegExp(missing));
+  });
+}

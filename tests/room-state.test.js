@@ -181,8 +181,8 @@ test('normalizeFacilitators chooses the first room member when needed', () => {
   joinRoom(rooms, 'alpha', 'bob', 100);
 
   const participants = {
-    alice: participant('alice', 'alpha', { authed: true }),
-    bob: participant('bob', 'alpha', { authed: true })
+    alice: participant('alice', 'alpha'),
+    bob: participant('bob', 'alpha')
   };
 
   assert.deepEqual(normalizeFacilitators(rooms, participants, 'alpha'), ['alice']);
@@ -198,8 +198,8 @@ test('reassignFacilitatorIfLeaving promotes the next room member', () => {
   room.facilitatorIds = ['alice'];
 
   const participants = {
-    alice: participant('alice', 'alpha', { role: 'Facilitator', authed: true }),
-    bob: participant('bob', 'alpha', { authed: true })
+    alice: participant('alice', 'alpha', { role: 'Facilitator' }),
+    bob: participant('bob', 'alpha')
   };
 
   leaveRoom(rooms, 'alpha', 'alice', 200);
@@ -256,9 +256,9 @@ test('normalizeFacilitators keeps a co-facilitator when one leaves', () => {
   joinRoom(rooms, 'alpha', 'carol', 100);
   room.facilitatorIds = ['alice', 'bob'];
   const participants = {
-    alice: participant('alice', 'alpha', { role: 'Facilitator', authed: true }),
-    bob: participant('bob', 'alpha', { role: 'Facilitator', authed: true }),
-    carol: participant('carol', 'alpha', { authed: true })
+    alice: participant('alice', 'alpha', { role: 'Facilitator' }),
+    bob: participant('bob', 'alpha', { role: 'Facilitator' }),
+    carol: participant('carol', 'alpha')
   };
 
   leaveRoom(rooms, 'alpha', 'alice', 200);
@@ -276,11 +276,11 @@ test('normalizeFacilitators drops missing, cross-room and duplicate ids and caps
   joinRoom(rooms, 'alpha', 'guest', 100);
   joinRoom(rooms, 'beta', 'dave', 100);
   const participants = {
-    alice: participant('alice', 'alpha', { authed: true }),
-    bob: participant('bob', 'alpha', { authed: true }),
-    carol: participant('carol', 'alpha', { authed: true }),
-    guest: participant('guest', 'alpha', { authed: false }),
-    dave: participant('dave', 'beta', { authed: true })
+    alice: participant('alice', 'alpha'),
+    bob: participant('bob', 'alpha'),
+    carol: participant('carol', 'alpha'),
+    guest: participant('guest', 'alpha'),
+    dave: participant('dave', 'beta')
   };
   room.facilitatorIds = ['ghost', 'dave', 'guest', 'alice', 'alice', 'bob', 'carol'];
 
@@ -297,8 +297,8 @@ test('normalizeFacilitators hands a leaving guest facilitator seat to the next g
   const room = joinRoom(rooms, 'alpha', 'g1', 100);
   joinRoom(rooms, 'alpha', 'g2', 100);
   const participants = {
-    g1: participant('g1', 'alpha', { authed: false }),
-    g2: participant('g2', 'alpha', { authed: false })
+    g1: participant('g1', 'alpha'),
+    g2: participant('g2', 'alpha')
   };
   room.facilitatorIds = ['g1'];
 
@@ -317,8 +317,8 @@ test('normalizeFacilitators demotes a Facilitator role that is not on the list',
   joinRoom(rooms, 'alpha', 'bob', 100);
   room.facilitatorIds = ['alice'];
   const participants = {
-    alice: participant('alice', 'alpha', { role: 'Facilitator', authed: true }),
-    bob: participant('bob', 'alpha', { role: 'Facilitator', authed: true })
+    alice: participant('alice', 'alpha', { role: 'Facilitator' }),
+    bob: participant('bob', 'alpha', { role: 'Facilitator' })
   };
 
   normalizeFacilitators(rooms, participants, 'alpha');
@@ -331,8 +331,8 @@ test('normalizeFacilitators demotes a stale participant of this room who is no l
   const room = joinRoom(rooms, 'alpha', 'alice', 100);
   room.facilitatorIds = ['alice', 'stale'];
   const participants = {
-    alice: participant('alice', 'alpha', { role: 'Facilitator', authed: true }),
-    stale: participant('stale', 'alpha', { role: 'Facilitator', authed: true })
+    alice: participant('alice', 'alpha', { role: 'Facilitator' }),
+    stale: participant('stale', 'alpha', { role: 'Facilitator' })
   };
 
   normalizeFacilitators(rooms, participants, 'alpha');
@@ -347,8 +347,8 @@ test('normalizeFacilitators promotes the longest-present guest when no facilitat
   joinRoom(rooms, 'alpha', 'a', 100);
   joinRoom(rooms, 'alpha', 'b', 100);
   const participants = {
-    a: participant('a', 'alpha', { authed: false }),
-    b: participant('b', 'alpha', { authed: false })
+    a: participant('a', 'alpha'),
+    b: participant('b', 'alpha')
   };
 
   normalizeFacilitators(rooms, participants, 'alpha', 1000);
@@ -360,7 +360,7 @@ test('normalizeFacilitators does not promote while a facilitator hold is unexpir
   const rooms = new Map();
   const room = joinRoom(rooms, 'alpha', 'a', 100);
   room.holds.set('k', 2000);
-  const participants = { a: participant('a', 'alpha', { authed: false }) };
+  const participants = { a: participant('a', 'alpha') };
 
   normalizeFacilitators(rooms, participants, 'alpha', 1000);
   assert.deepEqual(room.facilitatorIds, []);

@@ -6,22 +6,11 @@ const request = require("supertest");
 const { createHttpApp } = require("../lib/httpApp");
 const { makeSecurityHeaders, DEFAULT_CSP } = require("../middleware/securityHeaders");
 
-function fakeAuth() {
-  return {
-    staticAssets: (_req, _res, next) => next(),
-    handleLaunch: (_req, res) => res.send("launch"),
-    handleLogout: (_req, res) => res.send("logout"),
-    handleHeartbeat: (_req, res) => res.json({ ok: true }),
-    handleWhoami: (_req, res) => res.json({ authed: false }),
-    requireAuth: (req, _res, next) => { req.user = { id: "u1", entitled: true, company: { id: "co1", name: "Acme" } }; next(); },
-    _ctx: { hubBaseUrl: "https://hub" },
-  };
-}
-
 function build() {
   return createHttpApp({
     publicDir: path.join(__dirname, "..", "public"),
-    auth: fakeAuth(),
+    createRoom: (_req, res) => res.status(201).end(),
+    turnstileSiteKey: "k",
     getRoomCount: () => 0,
     buildInfo: { version: "t", commit: "c" },
   });
@@ -122,6 +111,20 @@ test("GET /health CSP connect-src includes ws:", async () => {
     csp.includes("ws:"),
     `CSP connect-src must include ws: for WebSocket support: ${csp}`
   );
+});
+
+test("CSP allows Turnstile in script-src and frame-src", async () => {
+  const res = await request(build()).get("/health");
+  const csp = res.headers["content-security-policy"];
+  assert.match(csp, /script-src [^;]*https:\/\/challenges\.cloudflare\.com/);
+  assert.match(csp, /frame-src https:\/\/challenges\.cloudflare\.com/);
+});
+
+test("no COEP header", async () => {
+  for (const p of ["/health", "/"]) {
+    const res = await request(build()).get(p);
+    assert.equal(res.headers["cross-origin-embedder-policy"], undefined, p);
+  }
 });
 
 // ── Unit tests: makeSecurityHeaders middleware ────────────────────────────────
