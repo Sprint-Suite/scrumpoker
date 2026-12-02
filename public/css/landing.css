@@ -123,6 +123,7 @@
 .landing .lp-faq details{border-bottom:1px solid var(--lp-border);}
 .landing .lp-faq summary{padding-block:14px; cursor:pointer; color:var(--lp-forest); font-weight:600; font-size:17px;}
 .landing .lp-faq details p{padding-bottom:16px;}
+.landing .lp-faq details a{color:var(--lp-forest); text-decoration:underline; text-underline-offset:3px;}
 
 /* ── Suite promotion ────────────────────────────────────────────────────── */
 .landing .lp-promo{
