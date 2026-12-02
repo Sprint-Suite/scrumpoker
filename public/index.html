@@ -40,35 +40,56 @@
                     </li>
                 </ul>
                 <div class="lp-fan" role="img" aria-label="Fibonacci planning poker cards: 1, 2, 3, 5, 8, 13">
-                    <!-- The shared card back. Hidden by size, not display:none, which would drop the pattern. -->
+                    <!-- The shared card back. Hidden by size, not display:none, which would stop <use> rendering in some browsers. -->
                     <svg class="lp-fan__defs" width="0" height="0" aria-hidden="true">
                         <defs>
-                            <pattern id="lp-lattice" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45 125 175)">
-                                <rect width="14" height="14" fill="#B3122E"/>
-                                <path d="M0 0H14M0 0V14" stroke="#D4485F" stroke-width="1.2"/>
-                                <circle cx="7" cy="7" r="1.3" fill="#D4485F"/>
-                            </pattern>
+                            <path id="lp-lf" d="M0 0C5-7 14-8 20-3C14 3 6 5 0 0Z"/>
+                            <g id="lp-gr"><circle cx="0" cy="0" r="2.6"/><circle cx="5.4" cy="0" r="2.6"/><circle cx="2.7" cy="4.6" r="2.6"/><circle cx="-2.7" cy="4.6" r="2.6"/><circle cx="8.1" cy="4.6" r="2.6"/><circle cx="0" cy="9.2" r="2.6"/><circle cx="5.4" cy="9.2" r="2.6"/><circle cx="2.7" cy="13.8" r="2.6"/></g>
+                            <g id="lp-q">
+                            <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round">
+                            <path d="M116 27C76 21 36 36 30 78C26 108 46 126 66 120C84 114 84 92 70 86C58 82 52 94 58 100C62 104 68 100 66 96"/>
+                            <path d="M29 170C25 148 33 134 49 132C63 130 69 144 61 152C55 158 47 152 51 146"/>
+                            <path d="M66 120C82 128 86 146 76 162"/>
+                            <path d="M100 29C86 50 90 70 108 77"/>
+                            <path d="M30 78C38 64 50 58 62 60" stroke-width="1.6"/>
+                            <path d="M84 104C96 96 102 84 98 72" stroke-width="1.6"/>
+                            </g>
+                            <g fill="#fff">
+                            <use href="#lp-lf" transform="translate(46 34) rotate(-40)"/>
+                            <use href="#lp-lf" transform="translate(72 31) rotate(-10)"/>
+                            <use href="#lp-lf" transform="translate(30 96) rotate(150)"/>
+                            <use href="#lp-lf" transform="translate(30 120) rotate(200)"/>
+                            <use href="#lp-lf" transform="translate(80 138) rotate(40)"/>
+                            <use href="#lp-lf" transform="translate(98 56) rotate(230)"/>
+                            <use href="#lp-lf" transform="translate(62 60) rotate(-60) scale(.7)"/>
+                            <use href="#lp-gr" transform="translate(80 40) scale(.85)"/>
+                            <use href="#lp-gr" transform="translate(40 50) scale(.7)"/>
+                            <circle cx="22" cy="175" r="2.5"/><circle cx="96" cy="94" r="1.8"/><circle cx="44" cy="112" r="1.8"/><circle cx="58" cy="132" r="1.6"/>
+                            <path d="M125 21l5 9-5 9z"/>
+                            <path d="M125 78C113 68 112 54 125 42Z"/>
+                            <path d="M123 80C104 82 96 68 104 60C108 56 114 60 112 64" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+                            <path d="M44 175C38 164 30 162 24 168C34 170 37 174 37 175Z"/>
+                            </g>
+                            </g>
                             <symbol id="lp-card-back" viewBox="0 0 250 350">
-                                <rect x="1" y="1" width="248" height="348" rx="18" fill="#fff" stroke="#E4E2DC" stroke-width="1.5"/>
-                                <rect x="11" y="11" width="228" height="328" rx="11" fill="url(#lp-lattice)"/>
-                                <rect x="20" y="20" width="210" height="310" rx="7" fill="none" stroke="#fff" stroke-width="2"/>
-                                <rect x="25" y="25" width="200" height="300" rx="5" fill="none" stroke="#fff" stroke-opacity=".45"/>
-                                <path fill="#fff" fill-opacity=".85" d="M38 33l5 7-5 7-5-7zM212 33l5 7-5 7-5-7zM38 303l5 7-5 7-5-7zM212 303l5 7-5 7-5-7z"/>
-                                <g fill="#fff" fill-opacity=".85"><path d="M125 45.2 136.2 58 125 70.8 113.8 58Z"/><path d="M125 304.8 136.2 292 125 279.2 113.8 292Z"/><circle cx="83.4" cy="74" r="3.2"/><circle cx="166.6" cy="74" r="3.2"/><circle cx="83.4" cy="276" r="3.2"/><circle cx="166.6" cy="276" r="3.2"/></g>
-                                <path fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.4" d="M109 58C89.8 42 70.6 61.2 83.4 74M141 58C160.2 42 179.4 61.2 166.6 74M109 292C89.8 308 70.6 288.8 83.4 276M141 292C160.2 308 179.4 288.8 166.6 276"/>
-                                <path d="M125 72 218 175 125 278 32 175Z" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.5"/>
-                                <path d="M125 84 206 175 125 266 44 175Z" fill="none" stroke="#fff" stroke-opacity=".2"/>
-                                <ellipse cx="125" cy="175" rx="64" ry="80" fill="#8A0D22" stroke="#fff" stroke-width="3"/>
-                                <ellipse cx="125" cy="175" rx="57" ry="73" fill="none" stroke="#fff" stroke-opacity=".5"/>
+                            <rect x="1" y="1" width="248" height="348" rx="18" fill="#fff" stroke="#E4E2DC" stroke-width="1.5"/>
+                            <rect x="11" y="11" width="228" height="328" rx="10" fill="#B3122E"/>
+                            <rect x="15" y="15" width="220" height="320" rx="8" fill="none" stroke="#fff" stroke-width="1.6"/>
+                            <rect x="18.5" y="18.5" width="213" height="313" rx="6" fill="none" stroke="#fff" stroke-opacity=".6"/>
+                            <use href="#lp-q"/><use href="#lp-q" transform="matrix(-1 0 0 1 250 0)"/><use href="#lp-q" transform="matrix(1 0 0 -1 0 350)"/><use href="#lp-q" transform="matrix(-1 0 0 -1 250 350)"/>
+                            <ellipse cx="125" cy="175" rx="80" ry="98" fill="none" stroke="#fff" stroke-width="2"/>
+                            <ellipse cx="125" cy="175" rx="72" ry="89" fill="none" stroke="#fff" stroke-width="4.4" stroke-linecap="round" stroke-dasharray="0 9"/>
+                            <ellipse cx="125" cy="175" rx="58" ry="74" fill="#8A0D22" stroke="#fff" stroke-width="3"/>
+                            <ellipse cx="125" cy="175" rx="52" ry="68" fill="none" stroke="#fff" stroke-opacity=".5"/>
                             </symbol>
                         </defs>
                     </svg>
-                    <svg class="lp-card lp-card--1" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">1</text><text class="lp-card__index" x="58" y="56">1</text><text class="lp-card__index" x="192" y="294" transform="rotate(180 192 287)">1</text></svg>
-                    <svg class="lp-card lp-card--2" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">2</text><text class="lp-card__index" x="58" y="56">2</text><text class="lp-card__index" x="192" y="294" transform="rotate(180 192 287)">2</text></svg>
-                    <svg class="lp-card lp-card--3" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">3</text><text class="lp-card__index" x="58" y="56">3</text><text class="lp-card__index" x="192" y="294" transform="rotate(180 192 287)">3</text></svg>
-                    <svg class="lp-card lp-card--5" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">5</text><text class="lp-card__index" x="58" y="56">5</text><text class="lp-card__index" x="192" y="294" transform="rotate(180 192 287)">5</text></svg>
-                    <svg class="lp-card lp-card--8" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">8</text><text class="lp-card__index" x="58" y="56">8</text><text class="lp-card__index" x="192" y="294" transform="rotate(180 192 287)">8</text></svg>
-                    <svg class="lp-card lp-card--13" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value lp-card__value--wide" x="125" y="205">13</text><text class="lp-card__index" x="58" y="56">13</text><text class="lp-card__index" x="192" y="294" transform="rotate(180 192 287)">13</text></svg>
+                    <svg class="lp-card lp-card--1" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">1</text></svg>
+                    <svg class="lp-card lp-card--2" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">2</text></svg>
+                    <svg class="lp-card lp-card--3" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">3</text></svg>
+                    <svg class="lp-card lp-card--5" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">5</text></svg>
+                    <svg class="lp-card lp-card--8" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value" x="125" y="212">8</text></svg>
+                    <svg class="lp-card lp-card--13" viewBox="0 0 250 350"><use href="#lp-card-back"/><text class="lp-card__value lp-card__value--wide" x="125" y="205">13</text></svg>
                 </div>
             </section>
 
