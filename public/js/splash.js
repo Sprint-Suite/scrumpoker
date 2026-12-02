@@ -21,6 +21,9 @@
     };
     const FALLBACK_COPY = 'Something went wrong. Try again in a moment.';
     const TICK_COPY = "Tick the box to show you're human.";
+    // Notice copy lives here, not in the HTML, so crawlers never read it as page text.
+    const STORAGE_COPY = "Your browser blocked saving this room's host key. If you leave or refresh, you may need another facilitator to restore your Facilitator role.";
+    const VERIFY_COPY = "Verification couldn't load. Check any content blocker for challenges.cloudflare.com, then reload.";
 
     let turnstileToken = null;
     let widget = null;
@@ -47,6 +50,7 @@
         verifyBroken = true;
         turnstileToken = null;
         button.disabled = true;
+        document.getElementById('verify-unavailable-text').textContent = VERIFY_COPY;
         verifyNotice.classList.remove('hidden');
     }
 
@@ -68,6 +72,7 @@
 
     function showStorageNotice(next) {
         onContinue = next;
+        document.getElementById('storage-notice-text').textContent = STORAGE_COPY;
         storageNotice.classList.remove('hidden');
         continueButton.focus();
     }
