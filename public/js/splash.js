@@ -9,6 +9,8 @@
     const continueButton = document.getElementById('storage-continue-button');
     const verifyNotice = document.getElementById('verify-unavailable');
     const reloadButton = document.getElementById('verify-reload-button');
+    const buttonLabel = button.querySelector('.lp-btn-label');
+    const IDLE_LABEL = buttonLabel.textContent;
 
     const ERROR_COPY = {
         rate_limited: "You've created a lot of rooms recently. Try again later.",
@@ -33,6 +35,12 @@
     function hideError() {
         errorEl.textContent = '';
         errorEl.classList.add('hidden');
+    }
+
+    function setPending(pending) {
+        button.disabled = pending || verifyBroken;
+        button.setAttribute('aria-busy', String(pending));
+        buttonLabel.textContent = pending ? 'Creating room...' : IDLE_LABEL;
     }
 
     function showVerifyUnavailable() {
@@ -82,7 +90,7 @@
     }
 
     function failCreate(error) {
-        button.disabled = verifyBroken;
+        setPending(false);
         turnstileToken = null;
         if (widget) widget.reset();
         showError(ERROR_COPY[error] || FALLBACK_COPY);
@@ -100,7 +108,7 @@
 
     async function submitRoom(roomName, name, warned = false) {
         hideError();
-        button.disabled = true;
+        setPending(true);
         try {
             const { ok, body } = await postRoom(roomName);
             if (ok) return enterRoom(body, name, warned);
@@ -131,6 +139,7 @@
     continueButton.addEventListener('click', () => { if (onContinue) onContinue(); });
     reloadButton.addEventListener('click', () => location.reload());
     window.ScrumPokerTurnstile.mount('#turnstile-widget', {
+        size: 'flexible',
         onToken: receiveToken,
         onExpired: expireToken,
         onUnavailable: showVerifyUnavailable
