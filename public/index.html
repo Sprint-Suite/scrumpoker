@@ -1,14 +1,105 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sprintpoker — free planning poker</title>
-    <meta name="description" content="Free planning poker. No sign-up. Share one link with your team.">
+    <title>Free Planning Poker Online, No Sign-Up | Sprintpoker</title>
+    <meta name="description" content="Free online planning poker for Scrum teams. No sign-up, no install. Create a room, share one link and estimate stories together in real time.">
+    <link rel="canonical" href="https://sprintpoker.uk/">
+    <meta name="theme-color" content="#087443">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Sprintpoker">
+    <meta property="og:locale" content="en_GB">
+    <meta property="og:url" content="https://sprintpoker.uk/">
+    <meta property="og:title" content="Free Planning Poker Online, No Sign-Up | Sprintpoker">
+    <meta property="og:description" content="Free online planning poker for Scrum teams. No sign-up, no install. Create a room, share one link and estimate stories together in real time.">
+    <meta property="og:image" content="https://sprintpoker.uk/images/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Sprintpoker: free planning poker, with a fan of red Fibonacci cards">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Free Planning Poker Online, No Sign-Up | Sprintpoker">
+    <meta name="twitter:description" content="Free online planning poker for Scrum teams. No sign-up, no install. Create a room, share one link and estimate stories together in real time.">
+    <meta name="twitter:image" content="https://sprintpoker.uk/images/og-image.png">
+    <meta name="twitter:image:alt" content="Sprintpoker: free planning poker, with a fan of red Fibonacci cards">
+
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebApplication",
+                "name": "Sprintpoker",
+                "url": "https://sprintpoker.uk/",
+                "description": "Free online planning poker for Scrum teams. No sign-up, no install. Create a room, share one link and estimate stories together in real time.",
+                "applicationCategory": "BusinessApplication",
+                "operatingSystem": "Web",
+                "inLanguage": "en-GB",
+                "offers": { "@type": "Offer", "price": "0", "priceCurrency": "GBP" },
+                "publisher": { "@id": "https://sprintsuite.uk/#organization" }
+            },
+            {
+                "@type": "Organization",
+                "@id": "https://sprintsuite.uk/#organization",
+                "name": "Sprint Suite",
+                "url": "https://sprintsuite.uk/",
+                "logo": "https://sprintpoker.uk/images/logo.png"
+            },
+            {
+                "@type": "FAQPage",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": "Is Sprintpoker free?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Yes. Creating a room, inviting your team and voting are all free."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "Do I need an account?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "No. Enter a room name and your name to start. Your team joins from the link with just their name, so nobody signs up or installs anything."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "How long does a room last?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "A room stays open for up to 8 hours, or until the Facilitator ends the session."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "Which cards does it use?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "A Fibonacci deck for story points: 0, 1, 2, 3, 5, 8 and 13, plus ? for when you are unsure."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "Is my data stored?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "The server keeps the room name, the names people join with and their votes in memory only, and they disappear when the room closes. Your browser keeps the room link, your name and the room's host key. The privacy page has the details."
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    </script>
 
     <link rel="stylesheet" href="/css/instrument-core.css">
     <link rel="stylesheet" href="/css/poker.css?v=7">
-    <link rel="stylesheet" href="/css/landing.css?v=2">
+    <link rel="stylesheet" href="/css/landing.css?v=4">
 </head>
 
 <body class="ins landing" data-app="poker">
@@ -26,9 +117,8 @@
     <main class="lp-wrap">
         <div class="lp-hero">
             <section class="lp-intro" aria-labelledby="splash-title">
-                <p class="lp-eyebrow">Free planning poker</p>
-                <h1 id="splash-title"><span>Better estimates.</span> <span>Shared understanding.</span></h1>
-                <p class="lp-lede">Free planning poker. No sign-up required.</p>
+                <h1 id="splash-title"><span class="lp-eyebrow">Free planning poker</span> <span>Better estimates.</span> <span>Shared understanding.</span></h1>
+                <p class="lp-lede">Scrum poker for story point estimation. No sign-up, no install.</p>
                 <ul class="lp-facts">
                     <li>
                         <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>
@@ -111,32 +201,66 @@
                     </button>
                     <p id="create-error" class="lp-error hidden" role="alert"></p>
                     <div id="storage-notice" class="notice lp-notice hidden" role="alert">
-                        <p id="storage-notice-text">Your browser blocked saving this room's host key. If you leave or refresh, you may need another facilitator to restore your Facilitator role.</p>
+                        <p id="storage-notice-text"></p>
                         <button id="storage-continue-button" class="lp-btn-primary" type="button">Continue</button>
                     </div>
                     <div id="verify-unavailable" class="notice lp-notice hidden" role="alert">
-                        <p id="verify-unavailable-text">Verification couldn't load. Check any content blocker for challenges.cloudflare.com, then reload.</p>
+                        <p id="verify-unavailable-text"></p>
                         <button id="verify-reload-button" class="lp-btn-outline" type="button">Reload</button>
                     </div>
                 </form>
             </section>
         </div>
 
-        <section class="lp-steps" aria-label="How it works">
+        <section class="lp-steps" aria-labelledby="steps-title">
+            <h2 id="steps-title">How it works</h2>
             <ol>
                 <li>
                     <span class="lp-tile" aria-hidden="true"><svg class="lp-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
-                    Create a room
+                    <div>
+                        <h3>Create a room</h3>
+                        <p>Name the room and add your name. You run the session as Facilitator.</p>
+                    </div>
                 </li>
                 <li>
                     <span class="lp-tile" aria-hidden="true"><svg class="lp-icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg></span>
-                    Share the link
+                    <div>
+                        <h3>Share the link</h3>
+                        <p>Paste one link into Teams or Slack. Your team joins in the browser with just a name.</p>
+                    </div>
                 </li>
                 <li>
                     <span class="lp-tile" aria-hidden="true"><svg class="lp-icon" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M16 14.1a4.5 4.5 0 0 1 4.5 4.9"/></svg></span>
-                    Estimate together
+                    <div>
+                        <h3>Estimate together</h3>
+                        <p>Everyone picks a card in private, then the Facilitator reveals the votes at once.</p>
+                    </div>
                 </li>
             </ol>
+        </section>
+
+        <section class="lp-faq" aria-labelledby="faq-title">
+            <h2 id="faq-title">Frequently asked questions</h2>
+            <details>
+                <summary>Is Sprintpoker free?</summary>
+                <p>Yes. Creating a room, inviting your team and voting are all free.</p>
+            </details>
+            <details>
+                <summary>Do I need an account?</summary>
+                <p>No. Enter a room name and your name to start. Your team joins from the link with just their name, so nobody signs up or installs anything.</p>
+            </details>
+            <details>
+                <summary>How long does a room last?</summary>
+                <p>A room stays open for up to 8 hours, or until the Facilitator ends the session.</p>
+            </details>
+            <details>
+                <summary>Which cards does it use?</summary>
+                <p>A Fibonacci deck for story points: 0, 1, 2, 3, 5, 8 and 13, plus ? for when you are unsure.</p>
+            </details>
+            <details>
+                <summary>Is my data stored?</summary>
+                <p>The server keeps the room name, the names people join with and their votes in memory only, and they disappear when the room closes. Your browser keeps the room link, your name and the room's host key. The <a href="/privacy">privacy page</a> has the details.</p>
+            </details>
         </section>
 
         <section class="lp-promo" aria-labelledby="promo-title">
@@ -144,7 +268,7 @@
                 <h2 id="promo-title">Want retros, RAID logs and sprint signals too?</h2>
                 <p>Sprint Suite: six tools, one login.</p>
             </div>
-            <a class="lp-btn-outline" href="https://sprintsuite.uk/request">Register interest</a>
+            <a class="lp-btn-outline" href="https://sprintsuite.uk/request">Register interest in Sprint Suite</a>
         </section>
     </main>
 
@@ -160,7 +284,7 @@
 
     <script src="js/guestSession.js?v=6" defer></script>
     <script src="js/turnstileWidget.js?v=3" defer></script>
-    <script src="js/splash.js?v=4" defer></script>
+    <script src="js/splash.js?v=5" defer></script>
     <script type="module" src="/js/licence-modal.js"></script>
 </body>
 </html>
