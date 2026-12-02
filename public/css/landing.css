@@ -70,23 +70,23 @@
 
 /* Decorative card fan: sized from the column width (cqi), never focusable. */
 .landing .lp-fan{position:relative; width:92%; max-width:560px; margin-left:6%; aspect-ratio:560 / 250; margin-top:32px; pointer-events:none;}
+.landing .lp-fan__defs{position:absolute; width:0; height:0; overflow:hidden;}
 .landing .lp-card{
-  position:absolute; width:22%; aspect-ratio:5 / 7; display:flex; padding:6% 7%;
-  border:1.5px solid rgb(8 116 67 / 0.5); border-radius:min(2.6cqi, 14px); background:var(--lp-surface);
-  box-shadow:0 8px 20px rgb(7 61 43 / 0.08); color:var(--lp-forest);
-  font-size:min(5.4cqi, 30px); font-weight:700; line-height:1; letter-spacing:-0.03em; transform-origin:50% 100%;
+  position:absolute; width:20%; height:auto; aspect-ratio:250 / 350; overflow:visible; transform-origin:50% 100%;
+  filter:drop-shadow(0 10px 14px rgb(40 20 20 / 0.22));
 }
-.landing .lp-card:nth-child(even){background:#F1FAF4;}
-.landing .lp-card--8, .landing .lp-card--13{justify-content:flex-end;}
-.landing .lp-card--1{left:0;   top:22%; transform:rotate(-15deg);}
-.landing .lp-card--2{left:12%; top:11%; transform:rotate(-9deg);}
-.landing .lp-card--3{left:24%; top:4%;  transform:rotate(-3deg);}
-.landing .lp-card--8{left:64%; top:6%;  transform:rotate(5deg); z-index:1;}
-.landing .lp-card--13{left:77%; top:17%; transform:rotate(11deg);}
+.landing .lp-card text{fill:#fff; text-anchor:middle; font-family:inherit; font-weight:700;}
+.landing .lp-card__value{font-size:104px; letter-spacing:-0.03em;}
+.landing .lp-card__value--wide{font-size:84px;}
+.landing .lp-card__index{font-size:20px;}
+.landing .lp-card--1{left:0;   top:22%; transform:rotate(-15deg); z-index:1;}
+.landing .lp-card--2{left:13%; top:11%; transform:rotate(-9deg);  z-index:2;}
+.landing .lp-card--3{left:26%; top:4%;  transform:rotate(-3deg);  z-index:3;}
+.landing .lp-card--13{left:76%; top:17%; transform:rotate(13deg); z-index:4;}
+.landing .lp-card--8{left:62%; top:6%;  transform:rotate(5deg);   z-index:5;}
 .landing .lp-card--5{
-  left:39%; top:0; width:26%; z-index:2; align-items:center; justify-content:center; padding:0;
-  border:2px solid var(--lp-emerald); background:var(--lp-mint); font-size:min(10cqi, 56px);
-  box-shadow:0 14px 30px rgb(7 61 43 / 0.14);
+  left:38%; top:0; width:24%; z-index:6; transform:translateY(-2%);
+  filter:drop-shadow(0 16px 22px rgb(40 20 20 / 0.3));
 }
 
 /* ── Room panel ─────────────────────────────────────────────────────────── */
@@ -143,7 +143,6 @@
 }
 @media (max-width:767px){
   .landing .lp-hero{grid-template-columns:1fr;}
-  .landing .lp-fan{display:none;}
   .landing .lp-lede{font-size:18px;}
   .landing .lp-steps{margin-block:40px;}
   .landing .lp-steps li{flex-direction:column; text-align:center; gap:10px;}
