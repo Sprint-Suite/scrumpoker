@@ -78,7 +78,6 @@
 .landing .lp-card text{fill:#fff; text-anchor:middle; font-family:inherit; font-weight:700;}
 .landing .lp-card__value{font-size:104px; letter-spacing:-0.03em;}
 .landing .lp-card__value--wide{font-size:84px;}
-.landing .lp-card__index{font-size:20px;}
 .landing .lp-card--1{left:0;   top:22%; transform:rotate(-15deg); z-index:1;}
 .landing .lp-card--2{left:13%; top:11%; transform:rotate(-9deg);  z-index:2;}
 .landing .lp-card--3{left:26%; top:4%;  transform:rotate(-3deg);  z-index:3;}
