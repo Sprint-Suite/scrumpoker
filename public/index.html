@@ -259,7 +259,7 @@
             </details>
             <details>
                 <summary>Is my data stored?</summary>
-                <p>The server keeps the room name, the names people join with and their votes in memory only, and they disappear when the room closes. Your browser keeps the room link, your name and the room's host key. The <a href="/privacy">privacy page</a> has the details.</p>
+                <p>The server keeps the room name, the names people join with and their votes in memory only, and they disappear when the room closes. Your browser keeps the room link, your name and the room's host key. The <a href="/privacy" data-privacy-modal>privacy page</a> has the details.</p>
             </details>
         </section>
 
@@ -276,7 +276,7 @@
         <div class="lp-footer">
             <p>This page uses Cloudflare Turnstile to check you're human.</p>
             <nav aria-label="Legal">
-                <a href="/privacy">Privacy</a>
+                <a href="/privacy" data-privacy-modal>Privacy</a>
                 <a href="https://sprintsuite.uk/license" data-licence-modal>License Terms</a>
             </nav>
         </div>
@@ -286,5 +286,6 @@
     <script src="js/turnstileWidget.js?v=3" defer></script>
     <script src="js/splash.js?v=5" defer></script>
     <script type="module" src="/js/licence-modal.js"></script>
+    <script type="module" src="/js/privacy-modal.js"></script>
 </body>
 </html>
