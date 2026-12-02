@@ -60,6 +60,15 @@ test('the verification widget fits the page when the viewport narrows and widens
   }
 });
 
+test('the card fan is one labelled image of the six values and shows on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/');
+  const fan = page.getByRole('img', { name: 'Fibonacci planning poker cards: 1, 2, 3, 5, 8, 13' });
+  await expect(fan).toBeVisible();
+  await expect(fan.locator('.lp-card__value')).toHaveText(['1', '2', '3', '5', '8', '13']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
 test('host refresh keeps Facilitator', async ({ page }) => {
   await createRoom(page);
   await expectFacilitator(page);
