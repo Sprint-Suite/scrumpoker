@@ -143,6 +143,7 @@
 }
 @media (max-width:767px){
   .landing .lp-hero{grid-template-columns:1fr;}
+  .landing .lp-fan{max-width:260px; margin:20px auto 0;}
   .landing .lp-lede{font-size:18px;}
   .landing .lp-steps{margin-block:40px;}
   .landing .lp-steps li{flex-direction:column; text-align:center; gap:10px;}
