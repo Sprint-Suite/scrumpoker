@@ -20,7 +20,7 @@ anything else:
   `/admin`. The admin key is re-hashed into the `Admin` team row on every
   server start by `ensureAdminTeam()`.
 - **Scrum Poker** — a dedicated `/admin` page; you navigate to
-  `scrumpoker.uk/admin` and log in with credentials. There is no admin team and
+  `sprintpoker.uk/admin` and log in with credentials. There is no admin team and
   no admin role.
 
 Decide which model both apps should converge on first. Everything below

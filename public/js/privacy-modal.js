@@ -1,13 +1,14 @@
 // Opens the privacy note in a modal <dialog> from any a[data-privacy-modal],
 // styled by the shared licence-modal rules. The text is read from /privacy, so
-// that page stays the only copy. Without showModal, or if the fetch fails, the
-// link navigates to /privacy as normal.
+// that page stays the only copy: every h2, p and ul in its <main> (the h1 is the
+// dialog title). Section h2s become h3s under the dialog's own h2. Without
+// showModal, or if the fetch fails, the link navigates to /privacy as normal.
 
 let dialog = null;
 let loading = null;
 let trigger = null;
 
-function buildDialog(paragraphs) {
+function buildDialog(blocks) {
   const el = document.createElement('dialog');
   el.className = 'licence-modal privacy-modal';
   el.setAttribute('aria-labelledby', 'privacy-modal-title');
@@ -19,7 +20,7 @@ function buildDialog(paragraphs) {
     <footer class="licence-modal__foot">
       <button type="button" class="btn btn-ghost licence-modal__close">Close</button>
     </footer>`;
-  el.querySelector('.licence-modal__body').append(...paragraphs);
+  el.querySelector('.licence-modal__body').append(...blocks);
   el.querySelector('.licence-modal__close').addEventListener('click', () => el.close());
   el.addEventListener('click', (e) => {
     if (e.target === el) el.close();
@@ -32,21 +33,29 @@ function buildDialog(paragraphs) {
   return el;
 }
 
-async function loadParagraphs(href) {
+// Section headings sit under the dialog's h2, so they drop one level.
+function importBlock(node) {
+  if (node.tagName !== 'H2') return document.importNode(node, true);
+  const h3 = document.createElement('h3');
+  h3.append(...[...node.childNodes].map((n) => document.importNode(n, true)));
+  return h3;
+}
+
+async function loadBlocks(href) {
   const res = await fetch(href);
   if (!res.ok) throw new Error(`privacy fetch ${res.status}`);
   const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
-  const paragraphs = [...doc.querySelectorAll('main p')];
-  if (!paragraphs.length) throw new Error('privacy text missing');
-  const nodes = paragraphs.map((p) => document.importNode(p, true));
-  nodes.forEach((p) => p.querySelectorAll('a').forEach((a) => a.classList.add('lnk')));
+  const source = [...doc.querySelectorAll('main > h2, main > p, main > ul')];
+  if (!source.some((n) => n.tagName === 'P')) throw new Error('privacy text missing');
+  const nodes = source.map(importBlock);
+  nodes.forEach((n) => n.querySelectorAll('a').forEach((a) => a.classList.add('lnk')));
   return nodes;
 }
 
 async function openPrivacy(link) {
   if (dialog?.open) return;
   try {
-    loading ??= loadParagraphs(link.href).then(buildDialog);
+    loading ??= loadBlocks(link.href).then(buildDialog);
     dialog = await loading;
   } catch {
     loading = null;

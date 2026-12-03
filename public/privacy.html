@@ -6,7 +6,7 @@
     <title>Sprintpoker — privacy</title>
 
     <link rel="stylesheet" href="/css/instrument-core.css">
-    <link rel="stylesheet" href="/css/poker.css?v=6">
+    <link rel="stylesheet" href="/css/poker.css?v=8">
 </head>
 
 <body class="ins app-page" data-app="poker">
@@ -15,6 +15,8 @@
         <a class="splash-brand" href="/">◆ Sprintpoker</a>
     </header>
 
+    <!-- The single copy of the privacy text. privacy-modal.js reads every h2, p and ul
+         in <main> (not the h1) into the popup, so keep the content to those elements. -->
     <main class="privacy-page">
         <h1>Privacy</h1>
         <p>Sprintpoker keeps nothing on the server beyond the room you are in, and it keeps
@@ -22,9 +24,56 @@
             disappear when the room closes, after at most 8 hours, or when the server
             restarts. Your browser stores the room link and your name for that tab, and the
             room's host key so its creator can return as Facilitator.</p>
-        <p>The "Start a room" form uses Cloudflare Turnstile to check you're human. Turnstile
-            is provided by Cloudflare under the
-            <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a>.</p>
+        <p class="legal-meta">Last updated 3 December 2026.</p>
+
+        <h2>Who runs Sprintpoker</h2>
+        <p>Sprintpoker is run by David Jackson, who is responsible for your data under UK data
+            protection law. For any privacy question or request, email
+            <a href="mailto:nirvanadesign@msn.com">nirvanadesign@msn.com</a>.</p>
+
+        <h2>What we process and why</h2>
+        <ul>
+            <li><strong>Room details.</strong> The room name, the names people join with and
+                their votes, so the session works. Held in memory only, never written to disk,
+                and gone within 8 hours.</li>
+            <li><strong>Your IP address.</strong> Used in memory to limit how many rooms one
+                address can create in an hour, and passed to Cloudflare Turnstile with the
+                human check.</li>
+            <li><strong>Web server logs.</strong> Each request to the site records your IP
+                address, the date and time, the page address (without anything after a
+                "?"), the result code and your browser type. They are used to keep the
+                service secure and fix faults, and are deleted after about 14 weeks.</li>
+        </ul>
+        <p>The legal basis for all of this is legitimate interests: running the service you
+            asked for and keeping it secure. There is no sign-up, no analytics, no advertising
+            and no tracking, and your data is never sold.</p>
+
+        <h2>Cookies and browser storage</h2>
+        <p>Sprintpoker sets no cookies of its own. It stores these items in your browser, all
+            strictly necessary for the service, so it asks for no consent:</p>
+        <ul>
+            <li><strong>Room link and your name</strong> (session storage). Lets you rejoin
+                the room if the page reloads. Cleared when you close the tab.</li>
+            <li><strong>Host key</strong> (local storage). Lets the person who created a room
+                return as Facilitator. It stops working when the room closes.</li>
+            <li><strong>Cloudflare Turnstile</strong> (the "Start a room" form). Checks you're
+                human to block bots, and may set its own security cookies and read signals
+                from your browser.</li>
+        </ul>
+        <p>Cloudflare decides how it uses the Turnstile data, as explained in the
+            <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile privacy addendum</a>
+            and the <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a>.</p>
+
+        <h2>Who else handles it</h2>
+        <p>The site runs on a server rented from IONOS, which hosts it on our behalf.
+            Cloudflare runs the Turnstile check. Nobody else receives your data.</p>
+
+        <h2>Your rights</h2>
+        <p>You can ask to see, correct or delete data about you, or object to how it is used.
+            Room data disappears on its own within 8 hours, so in practice only the web server
+            logs can be checked. Email the address above. If you are unhappy with the answer,
+            you can complain to the Information Commissioner's Office at
+            <a href="https://ico.org.uk/make-a-complaint/">ico.org.uk</a>.</p>
     </main>
 
     <footer class="app-footer">
