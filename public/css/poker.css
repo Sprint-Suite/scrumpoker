@@ -312,3 +312,13 @@
 .ins .entry-card h2{margin:0 0 1rem; font-size:1.3rem;}
 .ins .privacy-page a{color:var(--green);}
 .ins .privacy-page{width:min(720px, calc(100% - 2rem)); margin:2rem auto 0;}
+
+/* Privacy page and popup: the section headings and lists in /privacy (privacy-modal.js copies them). */
+.ins .privacy-page h2{margin:1.75rem 0 0.6rem; font-size:1.15rem;}
+.ins .privacy-page p, .ins .privacy-page li{line-height:1.65;}
+.ins .privacy-page p{margin-bottom:0.9rem;}
+.ins .privacy-page ul, .ins .privacy-modal .licence-modal__body ul{margin:0 0 0.9rem; padding-left:1.25rem; list-style:disc;}
+.ins .privacy-page li, .ins .privacy-modal .licence-modal__body li{margin-bottom:0.5rem;}
+.ins .privacy-modal .licence-modal__body h3{margin:20px 0 8px; font-size:16px;}
+.ins .privacy-modal .licence-modal__body li{font-size:15px; line-height:1.65; max-width:74ch;}
+.ins .privacy-page .legal-meta, .ins .privacy-modal .legal-meta{font-size:13px; color:var(--faint);}
