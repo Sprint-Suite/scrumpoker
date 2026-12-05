@@ -50,6 +50,7 @@ test('a failed create shows the error, keeps the entries and re-enables Create r
 test('the verification widget fits the page when the viewport narrows and widens', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
+  await page.focus('#room-name-input');
   await waitForTurnstile(page);
   for (const width of [320, 1024, 320]) {
     await page.setViewportSize({ width, height: 800 });
@@ -250,6 +251,17 @@ test('probe passes but the host-key write fails: notice after creation, Continue
   await expectFacilitator(page);
 });
 
+test('Turnstile loads on the first interaction with the form, not on page load', async ({ page }) => {
+  const requests = [];
+  page.on('request', (r) => { if (r.url().startsWith('https://challenges.cloudflare.com/')) requests.push(r.url()); });
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  expect(requests).toEqual([]);
+  await page.focus('#room-name-input');
+  await waitForTurnstile(page);
+  expect(requests.length).toBeGreaterThan(0);
+});
+
 async function expectVerifyUnavailable(page) {
   await expect(page.locator('#verify-unavailable')).toBeVisible();
   await expect(page.locator('#verify-unavailable-text')).toHaveText(VERIFY_UNAVAILABLE);
@@ -260,6 +272,7 @@ async function expectVerifyUnavailable(page) {
 test('Turnstile script blocked: verification message, Reload, Create disabled', async ({ page }) => {
   await page.route('https://challenges.cloudflare.com/**', (route) => route.abort());
   await page.goto('/');
+  await page.focus('#room-name-input');
   await expectVerifyUnavailable(page);
 });
 
@@ -269,6 +282,7 @@ test('Turnstile widget error: verification message, Reload, Create disabled', as
     body: "window.turnstile = { render(el, o) { setTimeout(() => o['error-callback']('110200'), 0); return 'w'; }, reset() {} };",
   }));
   await page.goto('/');
+  await page.focus('#room-name-input');
   await expectVerifyUnavailable(page);
 });
 
@@ -278,12 +292,14 @@ test('Turnstile script loads but never defines turnstile: verification message, 
     body: '/* noop */',
   }));
   await page.goto('/');
+  await page.focus('#room-name-input');
   await expectVerifyUnavailable(page);
 });
 
 test('Turnstile script hangs: verification message after the load timeout, Create disabled', async ({ page }) => {
   await page.route('https://challenges.cloudflare.com/**', () => {});
   await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.focus('#room-name-input');
   await expect(page.locator('#verify-unavailable')).toBeVisible({ timeout: 15000 });
   await expectVerifyUnavailable(page);
 });
@@ -293,6 +309,7 @@ test('/api/config fails: verification message, Create disabled', async ({ page }
     status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>',
   }));
   await page.goto('/');
+  await page.focus('#room-name-input');
   await expectVerifyUnavailable(page);
   await expect(page.locator('#create-error')).toBeHidden();
 });

@@ -143,10 +143,20 @@
     form.addEventListener('submit', createRoom);
     continueButton.addEventListener('click', () => { if (onContinue) onContinue(); });
     reloadButton.addEventListener('click', () => location.reload());
-    window.ScrumPokerTurnstile.mount('#turnstile-widget', {
-        size: 'flexible',
-        onToken: receiveToken,
-        onExpired: expireToken,
-        onUnavailable: showVerifyUnavailable
-    }).then((mounted) => { widget = mounted; }).catch(showVerifyUnavailable);
+
+    // Turnstile loads on the first interaction with the form, not on page load,
+    // so a token is issued only to someone about to create a room (Cloudflare
+    // flags a widget whose tokens are mostly never verified).
+    function startVerify() {
+        form.removeEventListener('focusin', startVerify);
+        form.removeEventListener('pointerdown', startVerify);
+        window.ScrumPokerTurnstile.mount('#turnstile-widget', {
+            size: 'flexible',
+            onToken: receiveToken,
+            onExpired: expireToken,
+            onUnavailable: showVerifyUnavailable
+        }).then((mounted) => { widget = mounted; }).catch(showVerifyUnavailable);
+    }
+    form.addEventListener('focusin', startVerify);
+    form.addEventListener('pointerdown', startVerify);
 })(window, document);
