@@ -27,7 +27,7 @@ Planning poker is a popular way for Scrum and Agile teams to size backlog items 
 
 **Why Fibonacci?** The gaps grow with size (5, 8, 13) because bigger work is less certain, so arguing over 8 versus 9 is false precision. A 13 is a good prompt to ask whether the story could be split before it enters a sprint.
 
-Sprintpoker runs this for you. The Facilitator creates a room and shares one link, everyone picks a card from the Fibonacci deck (0 to 13, plus ?) in private, and the Facilitator reveals all the votes at once.
+Sprintpoker handles the voting and the reveal. The Facilitator creates a room and shares one link, each voter picks a card from the Fibonacci deck (0 to 13, plus ?) in private, and the Facilitator reveals all the votes at once.
 
 ## Sprintpoker: wording and metadata
 
