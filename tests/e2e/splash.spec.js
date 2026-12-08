@@ -313,3 +313,16 @@ test('/api/config fails: verification message, Create disabled', async ({ page }
   await expectVerifyUnavailable(page);
   await expect(page.locator('#create-error')).toBeHidden();
 });
+
+test('the splash shows the planning poker how-to and every description names Scrum and Agile teams', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 2, name: 'How to run planning poker' })).toBeVisible();
+  const wording = 'for Scrum and Agile teams.';
+  for (const selector of ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]']) {
+    expect(await page.locator(selector).getAttribute('content')).toContain(wording);
+  }
+  const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  const nodes = graph['@graph'] ?? [graph];
+  const app = nodes.find((node) => node['@type'] === 'WebApplication');
+  expect(app.description).toContain(wording);
+});

@@ -99,3 +99,9 @@ for (const p of ['/license', '/licence', '/license.html']) {
     assert.equal(res.headers.location, 'https://sprintsuite.uk/license');
   });
 }
+
+test('GET /favicon.ico serves the icon', async () => {
+  const res = await request(build()).get('/favicon.ico');
+  assert.equal(res.status, 200);
+  assert.match(res.headers['content-type'], /icon/);
+});
